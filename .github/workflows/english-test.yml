@@ -1,0 +1,64 @@
+name: Fasih English pronunciation test
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/english-test.yml']
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install CPU dependencies
+        run: |
+          pip install torch==2.5.1 torchaudio==2.5.1 --index-url https://download.pytorch.org/whl/cpu
+          pip install TTS==0.22.0 transformers==4.40.2 huggingface_hub soundfile
+      - name: Generate sample
+        env:
+          OMP_NUM_THREADS: '4'
+        run: |
+          mkdir -p results
+          python - <<'PY'
+          import time, torch, soundfile as sf
+          from huggingface_hub import snapshot_download
+          from TTS.tts.configs.xtts_config import XttsConfig
+          from TTS.tts.models.xtts import Xtts
+          path = snapshot_download("NightPrince/Fasih-TTS-V1", allow_patterns=["config.json","model.pth","vocab.json","speaker_latents.pt","speakers_xtts.pth"])
+          config = XttsConfig()
+          config.load_json(path+"/config.json")
+          model = Xtts.init_from_config(config)
+          model.load_checkpoint(config, checkpoint_dir=path, checkpoint_path=path+"/model.pth", vocab_path=path+"/vocab.json", use_deepspeed=False)
+          model.cpu().eval()
+          lat = torch.load(path+"/speaker_latents.pt", map_location="cpu", weights_only=True)
+          print("Latent keys:", list(lat))
+          import json, resource
+          samples = [
+              "Apple. Pencil. Three. School.",
+              "Good morning. How are you today?",
+              "Listen carefully and repeat after me."
+          ]
+          stats = []
+          for i, sentence in enumerate(samples, 1):
+              torch.manual_seed(42)
+              start = time.monotonic()
+              with torch.inference_mode():
+                  out = model.inference(sentence, "en", lat["gpt_cond_latent"], lat["speaker_embedding"], temperature=0.65, repetition_penalty=2.0)
+              elapsed = time.monotonic()-start
+              sf.write(f"results/sample_{i}.wav", out["wav"], 24000)
+              duration = len(out["wav"])/24000
+              stats.append(dict(sample=i, text=sentence, seconds=elapsed, audio_seconds=duration, rtf=elapsed/duration, peak_rss_kib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss))
+              with open("results/benchmark.json","w") as f:
+                  json.dump(stats,f,ensure_ascii=False,indent=2)
+              print(stats[-1],flush=True)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fasih-english-test
+          path: results/
+          retention-days: 3
