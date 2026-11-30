@@ -17,7 +17,7 @@ jobs:
       - name: Install CPU dependencies
         run: |
           pip install torch==2.5.1 torchaudio==2.5.1 --index-url https://download.pytorch.org/whl/cpu
-          pip install TTS==0.22.0 transformers==4.40.2 huggingface_hub soundfile
+          pip install TTS==0.22.0 transformers==4.40.2 huggingface_hub soundfile imageio-ffmpeg==0.6.0
       - name: Generate sample
         env:
           OMP_NUM_THREADS: '4'
@@ -36,7 +36,7 @@ jobs:
           model.cpu().eval()
           lat = torch.load(path+"/speaker_latents.pt", map_location="cpu", weights_only=True)
           print("Latent keys:", list(lat))
-          import json, subprocess, numpy as np
+          import json, subprocess, numpy as np, imageio_ffmpeg
           segments = [
               ("ar", "مَرْحَبًا يَا أَبْطَالُ! الْيَوْمَ سَنَتَعَلَّمُ أَسْمَاءَ الْأَلْوَانِ.", 0.5),
               ("en", "Red.", 0.5),
@@ -63,7 +63,7 @@ jobs:
               stats.append(dict(language=lang, text=sentence, seconds=time.monotonic()-start, audio_seconds=len(wav)/24000, pause_seconds=pause, cached=hit))
           merged = np.concatenate(parts)
           sf.write("results/slide.wav", merged, 24000)
-          subprocess.run(["ffmpeg","-y","-i","results/slide.wav","-codec:a","libmp3lame","-b:a","64k","results/slide.mp3"], check=True)
+          subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(),"-y","-i","results/slide.wav","-codec:a","libmp3lame","-b:a","64k","results/slide.mp3"], check=True)
           import os
           report = dict(segments=stats, audio_seconds=len(merged)/24000, wav_bytes=os.path.getsize("results/slide.wav"), mp3_bytes=os.path.getsize("results/slide.mp3"))
           with open("results/benchmark.json","w") as f:
