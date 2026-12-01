@@ -1,0 +1,50 @@
+name: Batch resume smoke test
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/batch-smoke.yml']
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install dependencies
+        run: |
+          pip install torch==2.5.1 torchaudio==2.5.1 --index-url https://download.pytorch.org/whl/cpu
+          pip install TTS==0.22.0 transformers==4.40.2 huggingface_hub soundfile imageio-ffmpeg==0.6.0 kokoro==0.9.4
+          sudo apt-get update && sudo apt-get install -y espeak-ng
+      - name: Generate and verify resume
+        env:
+          OMP_NUM_THREADS: '4'
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          segments=[{"language":"ar","text":"مَرْحَبًا يَا أَبْطَالُ!"},{"language":"en","text":"Red.","repeat":True}]
+          Path("sample.json").write_text(json.dumps([{"id":"sample1","grade":1,"segments":segments},{"id":"sample2","grade":1,"segments":segments}]),encoding="utf-8")
+          PY
+          python batch/generate.py sample.json results --limit 1
+          cp results/state.json before.json
+          python batch/generate.py sample.json results --limit 1
+          cmp before.json results/state.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          index=json.loads(Path("results/audio-index.json").read_text())
+          assert len(index)==2 and len(set(index.values()))==1
+          assert len(list(Path("results").glob("*.mp3")))==1
+          print("Resume and deduplication passed")
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: batch-resume-smoke
+          path: results/
+          retention-days: 3
