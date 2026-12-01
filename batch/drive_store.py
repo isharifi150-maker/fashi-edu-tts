@@ -27,10 +27,13 @@ class DriveStore:
         return files[0]["id"] if files else None
     def put(self,name,payload):
         fid=self.find(name)
+        if fid:
+            if self.call(self.base+'/'+fid+'?alt=media') == payload: return
+            raise RuntimeError('Existing checkpoint differs; refusing overwrite')
         if not fid:
             body={"name":name,"mimeType":"application/octet-stream"}
             import re
-            match=re.fullmatch(r"fasih-v1-g([1-4])-[0-9a-f]{64}\.(mp3|json)",name)
+            match=re.fullmatch(r"fasih-v1-g([1-4])-[0-9a-f]{64}(?:-split-ar-v2)?\.(mp3|json)",name)
             if match:
                 from organize_drive import folder
                 root=folder("Fasih-TTS-Generated-Audio")
@@ -47,11 +50,11 @@ class DriveStore:
         audio=(output/(key+".mp3")).read_bytes()
         meta=json.loads((output/(key+".json")).read_text())
         if hashlib.sha256(audio).hexdigest()!=meta["sha256"]: raise RuntimeError("Local checksum mismatch")
-        prefix=f"fasih-v1-g{grade}-{key}"
+        prefix=f"fasih-v1-g{grade}-{key}" + ("-split-ar-v2" if meta.get("profile")=="split-ar-v2" else "")
         self.put(prefix+".mp3",audio)
         self.put(prefix+".json",json.dumps(meta,sort_keys=True).encode())
     def restore_clip(self,grade,key,output,profile):
-        prefix=f"fasih-v1-g{grade}-{key}"
+        prefix=f"fasih-v1-g{grade}-{key}" + ("-split-ar-v2" if profile=="split-ar-v2" else "")
         raw=self.get(prefix+".json")
         if not raw: return False
         meta=json.loads(raw)
