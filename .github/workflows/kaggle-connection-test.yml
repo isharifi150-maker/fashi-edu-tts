@@ -17,14 +17,22 @@ jobs:
         with:
           python-version: '3.11'
       - run: python -m pip install 'kaggle==1.8.0'
-      - name: Check authentication without printing account data
+      - name: Check authentication using token file
         env:
           KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
         shell: bash
         run: |
-          test -n "$KAGGLE_API_TOKEN" || { echo 'Missing Kaggle secret'; exit 1; }
-          if kaggle competitions list >/dev/null 2>&1; then
+          set +x
+          test -n "$KAGGLE_API_TOKEN" || { echo 'Missing secret'; exit 1; }
+          [[ "$KAGGLE_API_TOKEN" =~ ^KGAT_[[:alnum:]_-]+$ ]] || { echo 'Invalid token format'; exit 1; }
+          umask 077
+          mkdir -p ~/.kaggle
+          printf '%s' "$KAGGLE_API_TOKEN" > ~/.kaggle/access_token
+          unset KAGGLE_API_TOKEN
+          trap 'rm -f ~/.kaggle/access_token "$RUNNER_TEMP/kaggle-error"' EXIT
+          if kaggle competitions list >/dev/null 2>"$RUNNER_TEMP/kaggle-error"; then
             echo 'Kaggle API connection succeeded'
           else
-            echo 'Kaggle API connection failed'; exit 1
+            python -c 'import os,pathlib,re; s=pathlib.Path(os.environ["RUNNER_TEMP"],"kaggle-error").read_text(); print("Diagnostic:", ", ".join(x for x in ["401","403","404","429","Unauthorized","Forbidden","ModuleNotFoundError","ImportError","AttributeError","OSError","credentials","token","SSL","ConnectionError"] if x.lower() in s.lower()) or "Unclassified error")'
+            exit 1
           fi
