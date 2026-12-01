@@ -1,0 +1,83 @@
+"""Render private four-lane ZIP locally; no uploads or paid APIs."""
+import argparse, hashlib, json, os, re, tempfile, subprocess, zipfile
+from pathlib import Path
+
+def digest(p):
+    return hashlib.sha256(p.read_bytes()).hexdigest()
+
+def main():
+    ap=argparse.ArgumentParser()
+    ap.add_argument("bundle",type=Path)
+    ap.add_argument("output",type=Path)
+    ap.add_argument("--grade",type=int,choices=range(1,5),required=True)
+    ap.add_argument("--limit",type=int,default=5)
+    ap.add_argument("--plan-only",action="store_true")
+    ap.add_argument("--fasih-revision")
+    ap.add_argument("--kokoro-revision")
+    a=ap.parse_args()
+    if a.limit<1: ap.error("limit must be positive")
+    with zipfile.ZipFile(a.bundle) as z:
+        catalog=json.loads(z.read("clip_catalog.json"))
+        slides=json.loads(z.read(f"grade_{a.grade}_lane.json"))
+    keys=list(dict.fromkeys(s["clip"] for slide in slides for s in slide["segments"]))
+    for k in keys:
+        if not re.fullmatch(r"[0-9a-f]{64}",k): raise ValueError("Invalid clip ID")
+        c=catalog[k]
+        if c["language"] not in ("ar","en") or not c["text"].strip(): raise ValueError("Invalid clip")
+        if c["language"]=="ar" and (c["voice"]!="fasih" or c["speed"]!=1): raise ValueError("Invalid Arabic settings")
+        if c["language"]=="en" and c["speed"]!={1:.85,2:.85,3:.90,4:.95}[a.grade]: raise ValueError("Invalid English speed")
+    print(f"Grade {a.grade}: {len(slides)} slides, {len(keys)} clips")
+    if a.plan_only: return
+    for rev in (a.fasih_revision,a.kokoro_revision):
+        if not rev or not re.fullmatch(r"[0-9a-f]{40}",rev): ap.error("Pinned model commit revisions required")
+    a.output.mkdir(parents=True,exist_ok=True)
+    profile={"fasih":a.fasih_revision,"kokoro":a.kokoro_revision,"renderer":"pilot-v1"}
+    def ready(k):
+        p=a.output/(k+".mp3")
+        m=a.output/(k+".json")
+        try:
+            d=json.loads(m.read_text())
+            return d["profile"]==profile and d["sha256"]==digest(p)
+        except (OSError,ValueError,KeyError): return False
+    pending=[k for k in keys if not ready(k)][:a.limit]
+    if not pending: return
+    import torch, numpy as np, soundfile as sf, imageio_ffmpeg
+    from huggingface_hub import snapshot_download
+    model=english=lat=None
+    if any(catalog[k]["language"]=="ar" for k in pending):
+        from TTS.tts.configs.xtts_config import XttsConfig
+        from TTS.tts.models.xtts import Xtts
+        path=snapshot_download("NightPrince/Fasih-TTS-V1",revision=a.fasih_revision,allow_patterns=["config.json","model.pth","vocab.json","speaker_latents.pt","speakers_xtts.pth"])
+        config=XttsConfig()
+        config.load_json(path+"/config.json")
+        model=Xtts.init_from_config(config)
+        model.load_checkpoint(config,checkpoint_dir=path,checkpoint_path=path+"/model.pth",vocab_path=path+"/vocab.json",use_deepspeed=False)
+        model.cpu().eval()
+        lat=torch.load(path+"/speaker_latents.pt",map_location="cpu",weights_only=True)
+    if any(catalog[k]["language"]=="en" for k in pending):
+        from kokoro import KPipeline, KModel
+        path=Path(snapshot_download("hexgrad/Kokoro-82M",revision=a.kokoro_revision))
+        km=KModel(repo_id="hexgrad/Kokoro-82M",config=str(path/"config.json"),model=str(path/"kokoro-v1_0.pth")).to("cpu").eval()
+        english=KPipeline(lang_code="a",model=km,repo_id="hexgrad/Kokoro-82M",device="cpu")
+        voice=torch.load(path/"voices/am_michael.pt",map_location="cpu",weights_only=True)
+    for k in pending:
+        c=catalog[k]
+        torch.manual_seed(42)
+        with torch.inference_mode():
+            if c["language"]=="ar":
+                audio=np.asarray(model.inference(c["text"],"ar",lat["gpt_cond_latent"],lat["speaker_embedding"],temperature=.65,repetition_penalty=2.)["wav"],dtype=np.float32)
+            else:
+                audio=np.concatenate([np.asarray(x,dtype=np.float32) for _,_,x in english(c["text"],voice=voice,speed=c["speed"])])
+        if not audio.size or not np.isfinite(audio).all(): raise ValueError("Invalid audio")
+        with tempfile.TemporaryDirectory(dir=a.output) as d:
+            wav=Path(d)/"audio.wav"; mp3=Path(d)/"audio.mp3"; meta=Path(d)/"meta.json"
+            sf.write(wav,audio,24000)
+            ff=imageio_ffmpeg.get_ffmpeg_exe()
+            subprocess.run([ff,"-v","error","-y","-i",str(wav),"-codec:a","libmp3lame","-b:a","64k",str(mp3)],check=True)
+            subprocess.run([ff,"-v","error","-i",str(mp3),"-f","null","-"],check=True)
+            meta.write_text(json.dumps({"profile":profile,"sha256":digest(mp3),"seconds":len(audio)/24000}))
+            os.replace(mp3,a.output/(k+".mp3"))
+            os.replace(meta,a.output/(k+".json"))
+        print("Completed",k,flush=True)
+    print("Ready",sum(ready(k) for k in keys),"/",len(keys))
+if __name__=="__main__": main()
