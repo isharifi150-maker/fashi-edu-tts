@@ -33,7 +33,7 @@ class DriveStore:
         if not fid:
             body={"name":name,"mimeType":"application/octet-stream"}
             import re
-            match=re.fullmatch(r"fasih-v1-g([1-4])-[0-9a-f]{64}(?:-split-ar-v2)?\.(mp3|json)",name)
+            match=re.fullmatch(r"fasih-v1-g([1-4])-[0-9a-f]{64}(?:-split-ar-v2)?(?:-p[0-9a-f]{16})?\.(mp3|json)",name)
             if match:
                 from organize_drive import folder
                 root=folder("Fasih-TTS-Generated-Audio")
@@ -45,16 +45,30 @@ class DriveStore:
     def get(self,name):
         fid=self.find(name)
         return self.call(self.base+"/"+fid+"?alt=media") if fid else None
+    def select_prefix(self,prefix,profile):
+        # Preserve legacy pairs; use deterministic profile-specific names for conflicts.
+        raw=self.get(prefix+".json")
+        audio=self.get(prefix+".mp3")
+        if raw and audio:
+            try:
+                meta=json.loads(raw)
+                if meta.get("profile")==profile and hashlib.sha256(audio).hexdigest()==meta.get("sha256"):
+                    return prefix
+            except (ValueError,TypeError): pass
+        if raw is None and audio is None: return prefix
+        return prefix+"-p"+hashlib.sha256(json.dumps(profile,sort_keys=True).encode()).hexdigest()[:16]
     def save_clip(self,grade,key,output):
         output=Path(output)
         audio=(output/(key+".mp3")).read_bytes()
         meta=json.loads((output/(key+".json")).read_text())
         if hashlib.sha256(audio).hexdigest()!=meta["sha256"]: raise RuntimeError("Local checksum mismatch")
-        prefix=f"fasih-v1-g{grade}-{key}" + ("-split-ar-v2" if meta.get("profile")=="split-ar-v2" else "")
+        prefix=f"fasih-v1-g{grade}-{key}" + ("-split-ar-v2" if meta.get("profile",{}).get("renderer")=="split-ar-v2" else "")
+        prefix=self.select_prefix(prefix,meta["profile"])
         self.put(prefix+".mp3",audio)
         self.put(prefix+".json",json.dumps(meta,sort_keys=True).encode())
     def restore_clip(self,grade,key,output,profile):
-        prefix=f"fasih-v1-g{grade}-{key}" + ("-split-ar-v2" if profile=="split-ar-v2" else "")
+        prefix=f"fasih-v1-g{grade}-{key}" + ("-split-ar-v2" if profile.get("renderer")=="split-ar-v2" else "")
+        prefix=self.select_prefix(prefix,profile)
         raw=self.get(prefix+".json")
         if not raw: return False
         meta=json.loads(raw)
