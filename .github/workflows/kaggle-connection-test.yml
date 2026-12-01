@@ -44,7 +44,7 @@ jobs:
           PY
           unset KAGGLE_API_TOKEN
           trap 'rm -f ~/.kaggle/access_token "$RUNNER_TEMP/kaggle-error"' EXIT
-          if python -m kaggle competitions list >/dev/null 2>"$RUNNER_TEMP/kaggle-error"; then
+          if kaggle competitions list >/dev/null 2>"$RUNNER_TEMP/kaggle-error"; then
             echo 'Kaggle API connection succeeded'
           else
             python -c 'import os,pathlib,re; s=pathlib.Path(os.environ["RUNNER_TEMP"],"kaggle-error").read_text(); print("Diagnostic:", ", ".join(x for x in ["401","403","404","429","Unauthorized","Forbidden","ModuleNotFoundError","ImportError","AttributeError","OSError","credentials","token","SSL","ConnectionError"] if x.lower() in s.lower()) or "Unclassified error")'
