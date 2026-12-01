@@ -1,0 +1,39 @@
+name: Private bundle access check
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/bundle-access.yml']
+permissions:
+  contents: read
+  id-token: write
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: google-github-actions/auth@v3
+        id: auth
+        with:
+          workload_identity_provider: projects/827516769442/locations/global/workloadIdentityPools/github-tts/providers/github
+          service_account: ibrahim-drive-reader@ibrahim-english-platform.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/drive.readonly
+          create_credentials_file: false
+      - name: Verify private bundle
+        env:
+          TOKEN: ${{ steps.auth.outputs.access_token }}
+        run: |
+          curl --fail --silent --show-error -H "Authorization: Bearer $TOKEN" 'https://www.googleapis.com/drive/v3/files/1JaztnivYgKz3ILVclttZ5QVjKwxM09v8?alt=media' -o bundle.zip
+          python - <<'PY'
+          import zipfile
+          with zipfile.ZipFile('bundle.zip') as z:
+              assert z.testzip() is None
+              for grade in range(1,5):
+                  assert any(n.endswith(f'grade_{grade}_lane.json') for n in z.namelist())
+              print('Private bundle integrity and four lanes verified')
+          PY
+      - name: Remove private input
+        if: always()
+        run: rm -f bundle.zip
