@@ -28,7 +28,15 @@ class DriveStore:
     def put(self,name,payload):
         fid=self.find(name)
         if not fid:
-            fid=json.loads(self.call(self.base,json.dumps({"name":name,"mimeType":"application/octet-stream"}).encode()))["id"]
+            body={"name":name,"mimeType":"application/octet-stream"}
+            import re
+            match=re.fullmatch(r"fasih-v1-g([1-4])-[0-9a-f]{64}\.(mp3|json)",name)
+            if match:
+                from organize_drive import folder
+                root=folder("Fasih-TTS-Generated-Audio")
+                grade=int(match[1])
+                body["parents"]=[folder(["01 - We Can 1","02 - We Can 2","03 - We Can 3","04 - Top Goal 1"][grade-1],root)]
+            fid=json.loads(self.call(self.base,json.dumps(body).encode()))["id"]
         self.call("https://www.googleapis.com/upload/drive/v3/files/"+fid+"?uploadType=media",payload,"PATCH","application/octet-stream")
         if self.call(self.base+"/"+fid+"?alt=media")!=payload: raise RuntimeError("Checkpoint verification failed")
     def get(self,name):
