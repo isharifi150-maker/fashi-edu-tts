@@ -1,0 +1,27 @@
+name: Organize existing audio
+on:
+  push:
+    branches: [main]
+    paths: [".github/workflows/organize-audio.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  organize:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Check Arabic splitting
+        run: |
+          python -m py_compile batch/*.py
+          PYTHONPATH=batch python -c 'from generate_clips import split_ar; t="كَلِمَةٌ "*100; p=split_ar(t); assert max(map(len,p))<=150 and " ".join(p)==" ".join(t.split())'
+      - name: Move existing audio and metadata
+        env:
+          DRIVE_CLIENT_ID: ${{ secrets.DRIVE_CLIENT_ID }}
+          DRIVE_CLIENT_SECRET: ${{ secrets.DRIVE_CLIENT_SECRET }}
+          DRIVE_REFRESH_TOKEN: ${{ secrets.DRIVE_REFRESH_TOKEN }}
+        run: python batch/organize_drive.py
