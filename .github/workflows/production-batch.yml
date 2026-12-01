@@ -1,8 +1,5 @@
 name: Four lane private production batch
 on:
-  push:
-    branches: [main]
-    paths: [".github/workflows/production-batch.yml"]
   workflow_dispatch:
     inputs:
       fasih_revision:
@@ -14,12 +11,16 @@ on:
 permissions:
   contents: read
   id-token: write
+concurrency:
+  group: fasih-private-production
+  cancel-in-progress: false
 jobs:
   pilot:
     runs-on: ubuntu-latest
     timeout-minutes: 120
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         grade: [1, 2, 3, 4]
     steps:
@@ -48,7 +49,7 @@ jobs:
           pip install torch==2.5.1 torchaudio==2.5.1 --index-url https://download.pytorch.org/whl/cpu
           pip install TTS==0.22.0 transformers==4.40.2 huggingface_hub soundfile imageio-ffmpeg==0.6.0 kokoro==0.9.4
           sudo apt-get update && sudo apt-get install -y espeak-ng
-      - name: Generate next 100 clips per grade
+      - name: Generate next 10 clips per grade
         env:
           DRIVE_CLIENT_ID: ${{ secrets.DRIVE_CLIENT_ID }}
           DRIVE_CLIENT_SECRET: ${{ secrets.DRIVE_CLIENT_SECRET }}
@@ -59,7 +60,7 @@ jobs:
         run: |
           export FASIH_REV="${FASIH_REV:-$(git ls-remote https://huggingface.co/NightPrince/Fasih-TTS-V1 HEAD | cut -f1)}"
           export KOKORO_REV="${KOKORO_REV:-$(git ls-remote https://huggingface.co/hexgrad/Kokoro-82M HEAD | cut -f1)}"
-          python batch/generate_clips.py bundle.zip results --grade ${{ matrix.grade }} --drive --limit 100 --fasih-revision "$FASIH_REV" --kokoro-revision "$KOKORO_REV"
+          python batch/generate_clips.py bundle.zip results --grade ${{ matrix.grade }} --drive --limit 10 --fasih-revision "$FASIH_REV" --kokoro-revision "$KOKORO_REV"
       - name: Remove private inputs and outputs
         if: always()
         run: rm -rf bundle.zip results before.txt
