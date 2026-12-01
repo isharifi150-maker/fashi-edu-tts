@@ -2,15 +2,16 @@ name: Fasih whole slide comparison
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [safe-small-batches]
     paths: ['.github/workflows/whole-slide-test.yml']
 permissions:
   contents: read
 jobs:
   benchmark:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
@@ -28,7 +29,11 @@ jobs:
           from huggingface_hub import snapshot_download
           from TTS.tts.configs.xtts_config import XttsConfig
           from TTS.tts.models.xtts import Xtts
-          path = snapshot_download("NightPrince/Fasih-TTS-V1", allow_patterns=["config.json","model.pth","vocab.json","speaker_latents.pt","speakers_xtts.pth"])
+          from huggingface_hub import HfApi
+          revision = HfApi().model_info("NightPrince/Fasih-TTS-V1").sha
+          print("Fasih revision:", revision)
+          print("Kokoro revision:", HfApi().model_info("hexgrad/Kokoro-82M").sha)
+          path = snapshot_download("NightPrince/Fasih-TTS-V1", revision=revision, allow_patterns=["config.json","model.pth","vocab.json","speaker_latents.pt","speakers_xtts.pth"])
           config = XttsConfig()
           config.load_json(path+"/config.json")
           model = Xtts.init_from_config(config)
@@ -37,31 +42,27 @@ jobs:
           lat = torch.load(path+"/speaker_latents.pt", map_location="cpu", weights_only=True)
           print("Latent keys:", list(lat))
           import json, subprocess, numpy as np, imageio_ffmpeg
-          segments = [
-              ("ar", "مَرْحَبًا يَا أَبْطَالُ! الْيَوْمَ سَنَتَعَلَّمُ أَسْمَاءَ الْأَلْوَانِ.", 0.5),
-              ("en", "Red.", 0.5),
-              ("ar", "اللَّوْنُ الْأَحْمَرُ. رَدِّدُوا مَعِي.", 0.5),
-              ("en", "Red.", 2.5),
-              ("en", "Blue.", 0.5),
-              ("ar", "اللَّوْنُ الْأَزْرَقُ. رَدِّدُوا مَعِي.", 0.5),
-              ("en", "Blue.", 2.5),
-              ("ar", "أَحْسَنْتُمْ!", 0.5)
-          ]
-          text = "\n".join(sentence for _, sentence, _ in segments)
+          import sys
+          sys.path.insert(0, "batch")
+          from generate_clips import split_ar
+          text = "مَرْحَبًا يَا أَبْطَالُ. الْيَوْمَ نَتَعَلَّمُ أَسْمَاءَ الْأَلْوَانِ. اللَّوْنُ الْأَحْمَرُ جَمِيلٌ. وَاللَّوْنُ الْأَزْرَقُ يُشْبِهُ السَّمَاءَ. نَنْظُرُ إِلَى الصُّورَةِ وَنُرَدِّدُ الْكَلِمَاتِ مَعًا. ثُمَّ نُرَاجِعُ مَا تَعَلَّمْنَاهُ. أَحْسَنْتُمْ يَا أَبْطَالُ."
+          parts = split_ar(text)
+          assert len(parts) > 1 and " ".join(parts) == " ".join(text.split())
+          waves = []
           report = []
-          for lang in ("ar", "en"):
-              start = time.monotonic()
+          for i, part in enumerate(parts):
               torch.manual_seed(42)
               with torch.inference_mode():
-                  out = model.inference(text, lang, lat["gpt_cond_latent"], lat["speaker_embedding"], enable_text_splitting=False)
+                  out = model.inference(part, "ar", lat["gpt_cond_latent"], lat["speaker_embedding"], enable_text_splitting=False)
               wav = np.asarray(out["wav"], dtype=np.float32)
-              assert wav.size and np.isfinite(wav).all()
-              sf.write(f"results/whole-{lang}.wav", wav, 24000)
-              subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(),"-y","-i",f"results/whole-{lang}.wav","-codec:a","libmp3lame","-b:a","64k",f"results/whole-{lang}.mp3"], check=True)
-              report.append(dict(language=lang, seconds=time.monotonic()-start, audio_seconds=len(wav)/24000))
-              with open("results/benchmark.json","w") as f:
-                  json.dump(report,f,ensure_ascii=False,indent=2)
-              print(json.dumps(report),flush=True)
+              assert wav.size and np.isfinite(wav).all() and np.max(np.abs(wav)) > 0.001
+              waves.extend([wav, np.zeros(6000, dtype=np.float32)])
+              report.append(dict(part=i, text=part, seconds=len(wav)/24000))
+          sf.write("results/long-ar.wav", np.concatenate(waves), 24000)
+          subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(),"-y","-i","results/long-ar.wav","-codec:a","libmp3lame","-b:a","64k","results/long-ar.mp3"], check=True)
+          with open("results/benchmark.json","w") as f:
+              json.dump(dict(revision=revision, parts=report),f,ensure_ascii=False,indent=2)
+          print(json.dumps(report,ensure_ascii=False))
           PY
       - uses: actions/upload-artifact@v4
         if: always()
