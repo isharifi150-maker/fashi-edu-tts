@@ -1,5 +1,8 @@
 name: Kaggle private GPU smoke
 on:
+  push:
+    branches: [kaggle-connection-test]
+    paths: ['.github/workflows/kaggle-gpu-smoke.yml']
   workflow_dispatch:
     inputs:
       kaggle_username:
@@ -22,7 +25,7 @@ jobs:
       - name: Submit private synthetic GPU test
         env:
           KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
-          KAGGLE_USER: ${{ inputs.kaggle_username }}
+          KAGGLE_USER: ${{ inputs.kaggle_username || 'Fasih-GitHub' }}
         run: |
           set +x
           umask 077
