@@ -1,0 +1,41 @@
+name: Private storage check
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/storage-check.yml']
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Test OAuth write and read
+        env:
+          CLIENT_ID: ${{ secrets.DRIVE_CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.DRIVE_CLIENT_SECRET }}
+          REFRESH_TOKEN: ${{ secrets.DRIVE_REFRESH_TOKEN }}
+        run: |
+          python - <<'PY'
+          import os, urllib.request as u, urllib.parse as p, json
+          def request(url, data=None, method=None, headers=None):
+              try:
+                  with u.urlopen(u.Request(url,data=data,method=method,headers=headers or {}),timeout=30) as r:
+                      return r.read()
+              except u.HTTPError as e:
+                  raise SystemExit(f'API request failed: HTTP {e.code}') from None
+          assert all(os.environ.get(k) for k in ('CLIENT_ID','CLIENT_SECRET','REFRESH_TOKEN')), 'Missing GitHub secrets'
+          token=json.loads(request('https://oauth2.googleapis.com/token',p.urlencode(dict(client_id=os.environ['CLIENT_ID'],client_secret=os.environ['CLIENT_SECRET'],refresh_token=os.environ['REFRESH_TOKEN'],grant_type='refresh_token')).encode()))['access_token']
+          h={'Authorization':'Bearer '+token}
+          base='https://www.googleapis.com/drive/v3/files'
+          f=json.loads(request(base,json.dumps({'name':'Fasih-TTS-storage-check.txt','mimeType':'text/plain'}).encode(),headers={**h,'Content-Type':'application/json'}))
+          fid=f['id']
+          try:
+              payload=b'Fasih storage integrity check'
+              request('https://www.googleapis.com/upload/drive/v3/files/'+fid+'?uploadType=media',payload,'PATCH',{**h,'Content-Type':'text/plain'})
+              assert request(base+'/'+fid+'?alt=media',headers=h)==payload
+              print('Private storage write and read verified')
+          finally:
+              request(base+'/'+fid,json.dumps({'trashed':True}).encode(),'PATCH',{**h,'Content-Type':'application/json'})
+          PY
