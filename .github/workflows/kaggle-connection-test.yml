@@ -24,10 +24,23 @@ jobs:
         run: |
           set +x
           test -n "$KAGGLE_API_TOKEN" || { echo 'Missing secret'; exit 1; }
-          [[ "$KAGGLE_API_TOKEN" =~ ^KGAT_[[:alnum:]_-]+$ ]] || { echo 'Invalid token format'; exit 1; }
-          umask 077
-          mkdir -p ~/.kaggle
-          printf '%s' "$KAGGLE_API_TOKEN" > ~/.kaggle/access_token
+          # Accept common copy/paste wrappers; never print token material.
+          python - <<'PY'
+          import os, pathlib, re, sys
+          raw = os.environ["KAGGLE_API_TOKEN"].strip()
+          if raw.startswith("export KAGGLE_API_TOKEN="):
+              raw = raw.split("=", 1)[1].strip()
+          elif raw.startswith("KAGGLE_API_TOKEN="):
+              raw = raw.split("=", 1)[1].strip()
+          raw = raw.strip("'\\\"")
+          if not re.fullmatch(r"KGAT_[A-Za-z0-9_-]+", raw):
+              print("Invalid Kaggle token format; replace GitHub secret with token only")
+              sys.exit(1)
+          target = pathlib.Path.home() / ".kaggle" / "access_token"
+          target.parent.mkdir(mode=0o700, exist_ok=True)
+          target.write_text(raw)
+          target.chmod(0o600)
+          PY
           unset KAGGLE_API_TOKEN
           trap 'rm -f ~/.kaggle/access_token "$RUNNER_TEMP/kaggle-error"' EXIT
           if kaggle competitions list >/dev/null 2>"$RUNNER_TEMP/kaggle-error"; then
