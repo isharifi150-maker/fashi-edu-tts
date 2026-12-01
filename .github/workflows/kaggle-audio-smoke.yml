@@ -41,11 +41,14 @@ jobs:
               subprocess.check_call([sys.executable,"-m","uv","venv","--python","3.11","/tmp/fasih-env"])
               py="/tmp/fasih-env/bin/python"
               subprocess.check_call([sys.executable,"-m","uv","pip","install","--python",py,"torch==2.5.1","torchaudio==2.5.1","--index-url","https://download.pytorch.org/whl/cu121"])
-              subprocess.check_call([sys.executable,"-m","uv","pip","install","--python",py,"pip"])
+              subprocess.check_call([sys.executable,"-m","uv","pip","install","--python",py,"pip","numpy==1.26.4"])
               os.execve(py,[py,__file__],dict(os.environ,FASIH_ISOLATED="1"))
+          subprocess.check_call([sys.executable,"-m","pip","install","numpy==1.26.4","TTS==0.22.0","transformers==4.40.2","huggingface_hub","soundfile","imageio-ffmpeg==0.6.0","kokoro==0.9.4"])
+          import numpy as np
           import torch
           assert torch.cuda.is_available(), "GPU unavailable"
-          subprocess.check_call([sys.executable,"-m","pip","install","TTS==0.22.0","transformers==4.40.2","huggingface_hub","soundfile","imageio-ffmpeg==0.6.0","kokoro==0.9.4"])
+          assert torch.tensor([1.0]).numpy()[0] == 1.0, "NumPy bridge unavailable"
+          print("NUMPY_GPU_BRIDGE_OK",flush=True)
           subprocess.check_call(["apt-get","update"])
           subprocess.check_call(["apt-get","install","-y","espeak-ng"])
           from huggingface_hub import HfApi
