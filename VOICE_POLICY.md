@@ -1,7 +1,7 @@
 # Educational voice policy
 
 - Fasih (NightPrince/Fasih-TTS-V1) is restricted to fully diacritized Arabic narration, subject to model license verification.
-- English pronunciation must use a separate engine, not Fasih. Engine and voice remain pending listening approval and license verification; Kokoro is a candidate only.
+- Owner-approved English voice: Kokoro am_michael (American English, male). Proposed initial speed: 0.9, subject to integration testing. License verification remains required. Never use Fasih for English pronunciation.
 - Preserve original textbook English audio for pronunciation exercises where authorized.
 - Insert repetition pauses as audio silence, not spoken instructions.
 - Generate once per unique slide script and reuse cached audio; no per-student inference.
