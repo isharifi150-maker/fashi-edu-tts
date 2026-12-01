@@ -1,5 +1,8 @@
 name: Four lane private production batch
 on:
+  push:
+    branches: [safe-small-batches]
+    paths: [".github/workflows/production-batch.yml"]
   workflow_dispatch:
     inputs:
       fasih_revision:
@@ -15,7 +18,25 @@ concurrency:
   group: fasih-private-production
   cancel-in-progress: false
 jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify Arabic splitting without private content
+        run: |
+          python -m py_compile batch/generate_clips.py batch/drive_store.py batch/organize_drive.py
+          PYTHONPATH=batch python - <<'PY'
+          from generate_clips import split_ar
+          text = 'هذا مثال تعليمي لاختبار تقسيم النص العربي الطويل. ' * 20
+          parts = split_ar(text)
+          assert all(0 < len(p) <= 150 for p in parts)
+          assert ' '.join(parts) == ' '.join(text.split())
+          print('Arabic split integrity passed')
+          PY
   pilot:
+    needs: preflight
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 120
     strategy:
