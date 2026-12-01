@@ -1,0 +1,49 @@
+name: Kaggle private GPU smoke
+on:
+  workflow_dispatch:
+    inputs:
+      kaggle_username:
+        description: Kaggle public profile username
+        required: true
+        type: string
+permissions: {}
+concurrency:
+  group: kaggle-gpu-smoke
+  cancel-in-progress: false
+jobs:
+  submit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install 'kaggle>=1.8,<2' 'kagglehub>=0.4.1,<1' 'six>=1.16,<2'
+      - name: Submit private synthetic GPU test
+        env:
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+          KAGGLE_USER: ${{ inputs.kaggle_username }}
+        run: |
+          set +x
+          umask 077
+          mkdir -p ~/.kaggle smoke
+          python - <<'PY'
+          import os, pathlib, re, json
+          raw=os.environ["KAGGLE_API_TOKEN"].strip()
+          raw=re.sub(r"^(export\s+)?KAGGLE_API_TOKEN=", "", raw).strip().strip("'\"")
+          assert re.fullmatch(r"KGAT_[A-Za-z0-9_-]+",raw)
+          pathlib.Path.home().joinpath(".kaggle/access_token").write_text(raw)
+          user=os.environ["KAGGLE_USER"].strip()
+          assert re.fullmatch(r"[A-Za-z0-9_-]+",user)
+          pathlib.Path("smoke/kernel-metadata.json").write_text(json.dumps({"id":user+"/fasih-private-gpu-smoke","title":"Fasih private GPU smoke","code_file":"smoke.py","language":"python","kernel_type":"script","is_private":True,"enable_gpu":True,"enable_internet":True,"dataset_sources":[],"competition_sources":[],"kernel_sources":[]}))
+          PY
+          unset KAGGLE_API_TOKEN
+          trap 'rm -f ~/.kaggle/access_token' EXIT
+          cat > smoke/smoke.py <<'PY'
+          import torch
+          assert torch.cuda.is_available(), "GPU unavailable"
+          x=torch.ones((256,256),device="cuda")
+          assert (x@x).mean().item()==256
+          print("GPU_SMOKE_OK")
+          PY
+          kaggle kernels push -p smoke
