@@ -1,0 +1,38 @@
+name: Durable checkpoint test
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/checkpoint-test.yml']
+permissions:
+  contents: read
+env:
+  DRIVE_CLIENT_ID: ${{ secrets.DRIVE_CLIENT_ID }}
+  DRIVE_CLIENT_SECRET: ${{ secrets.DRIVE_CLIENT_SECRET }}
+  DRIVE_REFRESH_TOKEN: ${{ secrets.DRIVE_REFRESH_TOKEN }}
+jobs:
+  save:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          PYTHONPATH=batch python - <<'PY'
+          from drive_store import DriveStore
+          import os
+          DriveStore().put("fasih-checkpoint-test-"+os.environ["GITHUB_RUN_ID"],b"checkpoint integrity test")
+          PY
+  restore:
+    needs: save
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          PYTHONPATH=batch python - <<'PY'
+          from drive_store import DriveStore
+          import os,json
+          s=DriveStore()
+          name="fasih-checkpoint-test-"+os.environ["GITHUB_RUN_ID"]
+          assert s.get(name)==b"checkpoint integrity test"
+          s.call(s.base+"/"+s.find(name),json.dumps({"trashed":True}).encode(),"PATCH")
+          print("Independent runner checkpoint verified")
+          PY
