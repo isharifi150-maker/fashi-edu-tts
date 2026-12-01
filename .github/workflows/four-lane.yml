@@ -1,0 +1,52 @@
+name: Four lane private pilot
+on:
+  workflow_dispatch:
+    inputs:
+      fasih_revision:
+        description: Verified Fasih model commit SHA
+        required: true
+      kokoro_revision:
+        description: Verified Kokoro model commit SHA
+        required: true
+permissions:
+  contents: read
+jobs:
+  pilot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        grade: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Retrieve private input
+        env:
+          DRIVE_ACCESS_TOKEN: ${{ secrets.TTS_DRIVE_ACCESS_TOKEN }}
+          BUNDLE_ID: ${{ secrets.TTS_BUNDLE_ID }}
+        run: |
+          test -n "$DRIVE_ACCESS_TOKEN" && test -n "$BUNDLE_ID"
+          curl --fail --silent --show-error -H "Authorization: Bearer $DRIVE_ACCESS_TOKEN" "https://www.googleapis.com/drive/v3/files/$BUNDLE_ID?alt=media" -o bundle.zip
+          python batch/generate_clips.py bundle.zip results --grade ${{ matrix.grade }} --plan-only
+      - name: Install dependencies
+        run: |
+          pip install torch==2.5.1 torchaudio==2.5.1 --index-url https://download.pytorch.org/whl/cpu
+          pip install TTS==0.22.0 transformers==4.40.2 huggingface_hub soundfile imageio-ffmpeg==0.6.0 kokoro==0.9.4
+          sudo apt-get update && sudo apt-get install -y espeak-ng
+      - name: Bounded pilot
+        env:
+          FASIH_REV: ${{ inputs.fasih_revision }}
+          KOKORO_REV: ${{ inputs.kokoro_revision }}
+          OMP_NUM_THREADS: '4'
+        run: |
+          python batch/generate_clips.py bundle.zip results --grade ${{ matrix.grade }} --limit 5 --fasih-revision "$FASIH_REV" --kokoro-revision "$KOKORO_REV"
+          test "$(find results -name '*.mp3' | wc -l)" -eq 5
+          sha256sum results/*.mp3 > before.txt
+          python batch/generate_clips.py bundle.zip results --grade ${{ matrix.grade }} --limit 5 --fasih-revision "$FASIH_REV" --kokoro-revision "$KOKORO_REV"
+          sha256sum -c before.txt
+      - name: Remove private inputs and outputs
+        if: always()
+        run: rm -rf bundle.zip results before.txt
