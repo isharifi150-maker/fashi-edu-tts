@@ -14,12 +14,46 @@ on:
 permissions:
   contents: read
   id-token: write
+concurrency:
+  group: fasih-private-production
+  cancel-in-progress: false
 jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify Arabic splitting without private content
+        run: |
+          python -m py_compile batch/generate_clips.py batch/drive_store.py batch/organize_drive.py
+          PYTHONPATH=batch python - <<'PY'
+          from generate_clips import split_ar
+          text = 'هذا مثال تعليمي لاختبار تقسيم النص العربي الطويل. ' * 20
+          parts = split_ar(text)
+          assert all(0 < len(p) <= 150 for p in parts)
+          assert ' '.join(parts) == ' '.join(text.split())
+          print('Arabic split integrity passed')
+          PY
+      - name: Verify immutable checkpoint behavior
+        run: |
+          PYTHONPATH=batch python - <<'PY'
+          from drive_store import DriveStore
+          d=DriveStore()
+          d.find=lambda name: 'existing'
+          d.call=lambda url,*args: b'original' if not args else (_ for _ in ()).throw(AssertionError('unexpected write'))
+          d.put('test',b'original')
+          try: d.put('test',b'changed')
+          except RuntimeError: pass
+          else: raise AssertionError('overwrite allowed')
+          print('Checkpoint protection passed')
+          PY
   pilot:
+    needs: preflight
     runs-on: ubuntu-latest
     timeout-minutes: 120
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         grade: [1, 2, 3, 4]
     steps:
@@ -48,18 +82,18 @@ jobs:
           pip install torch==2.5.1 torchaudio==2.5.1 --index-url https://download.pytorch.org/whl/cpu
           pip install TTS==0.22.0 transformers==4.40.2 huggingface_hub soundfile imageio-ffmpeg==0.6.0 kokoro==0.9.4
           sudo apt-get update && sudo apt-get install -y espeak-ng
-      - name: Generate next 100 clips per grade
+      - name: Generate next 10 clips per grade
         env:
           DRIVE_CLIENT_ID: ${{ secrets.DRIVE_CLIENT_ID }}
           DRIVE_CLIENT_SECRET: ${{ secrets.DRIVE_CLIENT_SECRET }}
           DRIVE_REFRESH_TOKEN: ${{ secrets.DRIVE_REFRESH_TOKEN }}
-          FASIH_REV: ${{ inputs.fasih_revision }}
-          KOKORO_REV: ${{ inputs.kokoro_revision }}
+          FASIH_REV: 348f715a4fe52fd4dd39240f420ace2ea29150a3
+          KOKORO_REV: f3ff3571791e39611d31c381e3a41a3af07b4987
           OMP_NUM_THREADS: '4'
         run: |
           export FASIH_REV="${FASIH_REV:-$(git ls-remote https://huggingface.co/NightPrince/Fasih-TTS-V1 HEAD | cut -f1)}"
           export KOKORO_REV="${KOKORO_REV:-$(git ls-remote https://huggingface.co/hexgrad/Kokoro-82M HEAD | cut -f1)}"
-          python batch/generate_clips.py bundle.zip results --grade ${{ matrix.grade }} --drive --limit 100 --fasih-revision "$FASIH_REV" --kokoro-revision "$KOKORO_REV"
+          python batch/generate_clips.py bundle.zip results --grade ${{ matrix.grade }} --drive --limit 10 --fasih-revision "$FASIH_REV" --kokoro-revision "$KOKORO_REV"
       - name: Remove private inputs and outputs
         if: always()
         run: rm -rf bundle.zip results before.txt
