@@ -12,6 +12,7 @@ def main():
     ap.add_argument("--grade",type=int,choices=range(1,5),required=True)
     ap.add_argument("--limit",type=int,default=5)
     ap.add_argument("--plan-only",action="store_true")
+    ap.add_argument("--drive",action="store_true")
     ap.add_argument("--fasih-revision")
     ap.add_argument("--kokoro-revision")
     a=ap.parse_args()
@@ -39,7 +40,16 @@ def main():
             d=json.loads(m.read_text())
             return d["profile"]==profile and d["sha256"]==digest(p)
         except (OSError,ValueError,KeyError): return False
-    pending=[k for k in keys if not ready(k)][:a.limit]
+    store=None
+    if a.drive:
+        from drive_store import DriveStore
+        store=DriveStore()
+    pending=[]
+    for k in keys:
+        if ready(k): continue
+        if store and store.restore_clip(a.grade,k,a.output,profile): continue
+        pending.append(k)
+        if len(pending)>=a.limit: break
     if not pending: return
     import torch, numpy as np, soundfile as sf, imageio_ffmpeg
     from huggingface_hub import snapshot_download
@@ -78,6 +88,7 @@ def main():
             meta.write_text(json.dumps({"profile":profile,"sha256":digest(mp3),"seconds":len(audio)/24000}))
             os.replace(mp3,a.output/(k+".mp3"))
             os.replace(meta,a.output/(k+".json"))
+        if store: store.save_clip(a.grade,k,a.output)
         print("Completed",k,flush=True)
     print("Ready",sum(ready(k) for k in keys),"/",len(keys))
 if __name__=="__main__": main()
