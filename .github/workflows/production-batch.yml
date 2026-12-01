@@ -45,6 +45,11 @@ jobs:
           try: d.put('test',b'changed')
           except RuntimeError: pass
           else: raise AssertionError('overwrite allowed')
+          profile={'renderer':'split-ar-v2'}
+          d.get=lambda name: b'legacy' if name.endswith('.mp3') else None
+          assert d.select_prefix('test',profile).startswith('test-p')
+          d.get=lambda name: None
+          assert d.select_prefix('test',profile)=='test'
           print('Checkpoint protection passed')
           PY
   pilot:
