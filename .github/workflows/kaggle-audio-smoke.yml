@@ -1,0 +1,58 @@
+name: Kaggle private bilingual audio smoke
+on:
+  push:
+    branches: [kaggle-connection-test]
+    paths: ['.github/workflows/kaggle-audio-smoke.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  submit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install 'kaggle>=1.8,<2' 'kagglehub>=0.4.1,<1' six
+      - name: Submit private audio test
+        env:
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+        run: |
+          set +x
+          umask 077
+          mkdir -p ~/.kaggle smoke
+          python - <<'PY'
+          import os,pathlib,re,json
+          raw=re.sub(r"^(export\s+)?KAGGLE_API_TOKEN=", "", os.environ["KAGGLE_API_TOKEN"].strip()).strip().strip("'\"")
+          assert re.fullmatch(r"KGAT_[A-Za-z0-9_-]+",raw)
+          pathlib.Path.home().joinpath(".kaggle/access_token").write_text(raw)
+          pathlib.Path("smoke/kernel-metadata.json").write_text(json.dumps({"id":"ibrahimsharifi/fasih-private-audio-smoke","title":"Fasih private audio smoke","code_file":"smoke.py","language":"python","kernel_type":"script","is_private":True,"enable_gpu":True,"enable_internet":True,"dataset_sources":[],"competition_sources":[],"kernel_sources":[]}))
+          PY
+          unset KAGGLE_API_TOKEN
+          trap 'rm -f ~/.kaggle/access_token' EXIT
+          cat > smoke/smoke.py <<'PY'
+          import subprocess,sys,os,json,zipfile,hashlib
+          from pathlib import Path
+          import torch
+          assert torch.cuda.is_available(), "GPU unavailable"
+          subprocess.check_call([sys.executable,"-m","pip","install","TTS==0.22.0","transformers==4.40.2","huggingface_hub","soundfile","imageio-ffmpeg==0.6.0","kokoro==0.9.4"])
+          subprocess.check_call(["apt-get","update"])
+          subprocess.check_call(["apt-get","install","-y","espeak-ng"])
+          from huggingface_hub import HfApi
+          api=HfApi()
+          ar=api.model_info("NightPrince/Fasih-TTS-V1").sha
+          en=api.model_info("hexgrad/Kokoro-82M").sha
+          catalog={}
+          for lang,voice,speed,txt in [("ar","fasih",1,"مَرْحَبًا بِكُمْ فِي دَرْسِ الْيَوْمِ."),("en","michael",.90,"Hello! Welcome to our English lesson.")]:
+              k=hashlib.sha256(txt.encode()).hexdigest()
+              catalog[k]={"language":lang,"voice":voice,"speed":speed,"text":txt}
+          with zipfile.ZipFile("/tmp/smoke.zip","w") as z:
+              z.writestr("clip_catalog.json",json.dumps(catalog))
+              z.writestr("grade_3_lane.json",json.dumps([{"segments":[{"clip":k} for k in catalog]}]))
+          sys.argv=["renderer","/tmp/smoke.zip","/kaggle/working/audio","--grade","3","--limit","2","--fasih-revision",ar,"--kokoro-revision",en]
+          PY
+          cat batch/kaggle_gpu_renderer.py >> smoke/smoke.py
+          printf '\nassert len(list(Path("/kaggle/working/audio").glob("*.mp3")))==2\nprint("AUDIO_SMOKE_OK")\n' >> smoke/smoke.py
+          kaggle kernels push -p smoke
