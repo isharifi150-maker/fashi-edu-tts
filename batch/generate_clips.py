@@ -5,6 +5,20 @@ from pathlib import Path
 def digest(p):
     return hashlib.sha256(p.read_bytes()).hexdigest()
 
+def split_ar(text, limit=150):
+    parts=[]
+    current=""
+    for word in text.split():
+        if len(word)>limit: raise ValueError("Oversized Arabic word")
+        if current and len(current)+1+len(word)>limit:
+            parts.append(current); current=""
+        current=(current+" "+word).strip()
+        if current.endswith(("،","؛",".","؟","!")):
+            parts.append(current); current=""
+    if current: parts.append(current)
+    if " ".join(parts)!=" ".join(text.split()): raise ValueError("Text mismatch")
+    return parts
+
 def main():
     ap=argparse.ArgumentParser()
     ap.add_argument("bundle",type=Path)
@@ -33,12 +47,14 @@ def main():
         if not rev or not re.fullmatch(r"[0-9a-f]{40}",rev): ap.error("Pinned model commit revisions required")
     a.output.mkdir(parents=True,exist_ok=True)
     profile={"fasih":a.fasih_revision,"kokoro":a.kokoro_revision,"renderer":"pilot-v1"}
+    def clip_profile(k):
+        return dict(profile,renderer="split-ar-v2") if catalog[k]["language"]=="ar" and len(catalog[k]["text"])>150 else profile
     def ready(k):
         p=a.output/(k+".mp3")
         m=a.output/(k+".json")
         try:
             d=json.loads(m.read_text())
-            return d["profile"]==profile and d["sha256"]==digest(p)
+            return d["profile"]==clip_profile(k) and d["sha256"]==digest(p)
         except (OSError,ValueError,KeyError): return False
     store=None
     if a.drive:
@@ -47,7 +63,7 @@ def main():
     pending=[]
     for k in keys:
         if ready(k): continue
-        if store and store.restore_clip(a.grade,k,a.output,profile): continue
+        if store and store.restore_clip(a.grade,k,a.output,clip_profile(k)): continue
         pending.append(k)
         if len(pending)>=a.limit: break
     if not pending: return
@@ -75,7 +91,8 @@ def main():
         torch.manual_seed(42)
         with torch.inference_mode():
             if c["language"]=="ar":
-                audio=np.asarray(model.inference(c["text"],"ar",lat["gpt_cond_latent"],lat["speaker_embedding"],temperature=.65,repetition_penalty=2.)["wav"],dtype=np.float32)
+                parts=split_ar(c["text"]) if len(c["text"])>150 else [c["text"]]
+                audio=np.concatenate([np.asarray(model.inference(part,"ar",lat["gpt_cond_latent"],lat["speaker_embedding"],temperature=.65,repetition_penalty=2.)["wav"],dtype=np.float32) for part in parts])
             else:
                 audio=np.concatenate([np.asarray(x,dtype=np.float32) for _,_,x in english(c["text"],voice=voice,speed=c["speed"])])
         if not audio.size or not np.isfinite(audio).all(): raise ValueError("Invalid audio")
@@ -85,7 +102,7 @@ def main():
             ff=imageio_ffmpeg.get_ffmpeg_exe()
             subprocess.run([ff,"-v","error","-y","-i",str(wav),"-codec:a","libmp3lame","-b:a","64k",str(mp3)],check=True)
             subprocess.run([ff,"-v","error","-i",str(mp3),"-f","null","-"],check=True)
-            meta.write_text(json.dumps({"profile":profile,"sha256":digest(mp3),"seconds":len(audio)/24000}))
+            meta.write_text(json.dumps({"profile":clip_profile(k),"sha256":digest(mp3),"seconds":len(audio)/24000}))
             os.replace(mp3,a.output/(k+".mp3"))
             os.replace(meta,a.output/(k+".json"))
         if store: store.save_clip(a.grade,k,a.output)
