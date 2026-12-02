@@ -93,11 +93,27 @@ jobs:
               echo 'Pilot not complete; refusing 80-clip batch'
               exit 1
             fi
-          elif ! printf '%s' "$status" | grep -Eiq '404|not found'; then
-            echo 'Unable to confirm notebook status; refusing submission'
-            exit 1
-          elif [ "$LIMIT" = 80 ]; then
-            echo 'Pilot required before scaling'
-            exit 1
+          else
+            # A new private notebook may not have a status yet. Confirm absence
+            # using an authenticated listing before allowing its first pilot.
+            if [ "$LIMIT" != 5 ]; then
+              echo 'Pilot required before scaling'
+              exit 1
+            fi
+            if ! kaggle kernels list --mine --search fasih-private-production --csv > production/existing.csv 2>/dev/null; then
+              echo 'Authenticated notebook listing failed; refusing submission'
+              exit 1
+            fi
+            python - <<'PY'
+          import csv
+          with open("production/existing.csv",newline="") as f:
+              rows=csv.DictReader(f)
+              if not rows.fieldnames or "ref" not in rows.fieldnames:
+                  raise RuntimeError("Unrecognized Kaggle listing format")
+              if any(row["ref"].strip().lower()=="ibrahimsharifi/fasih-private-production" for row in rows):
+                  raise RuntimeError("Notebook exists but status unavailable; refusing duplicate")
+          print("Production notebook absent from authenticated listing")
+          PY
+            rm -f production/existing.csv
           fi
           kaggle kernels push -p production
