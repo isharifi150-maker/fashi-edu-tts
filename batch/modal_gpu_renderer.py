@@ -94,7 +94,7 @@ def main():
         lat=torch.load(path+"/speaker_latents.pt",map_location="cuda",weights_only=True)
     if any(catalog[k]["language"]=="en" for k in pending):
         from kokoro import KPipeline, KModel
-        path=Path(snapshot_download("hexgrad/Kokoro-82M",revision=a.kokoro_revision))
+        path=Path(snapshot_download("hexgrad/Kokoro-82M",revision=a.kokoro_revision,allow_patterns=["config.json","kokoro-v1_0.pth","voices/am_michael.pt"]))
         km=KModel(repo_id="hexgrad/Kokoro-82M",config=str(path/"config.json"),model=str(path/"kokoro-v1_0.pth")).to("cuda").eval()
         english=KPipeline(lang_code="a",model=km,repo_id="hexgrad/Kokoro-82M",device="cuda")
         voice=torch.load(path/"voices/am_michael.pt",map_location="cpu",weights_only=True)
