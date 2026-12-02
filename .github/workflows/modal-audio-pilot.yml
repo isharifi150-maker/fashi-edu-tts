@@ -6,6 +6,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  id-token: write
 concurrency:
   group: fasih-modal-smoke
   cancel-in-progress: false
@@ -53,8 +54,24 @@ jobs:
           assert all({catalog[k]["language"] for k in v}=={"ar","en"} for v in selected.values())
           print("INDEX_PREFLIGHT_OK: 4108 candidates, 4 listing requests, zero prior audio downloads")
           PY
+      - uses: google-github-actions/auth@v3
+        id: auth
+        with:
+          workload_identity_provider: projects/827516769442/locations/global/workloadIdentityPools/github-tts/providers/github
+          service_account: ibrahim-drive-reader@ibrahim-english-platform.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/drive.readonly
+          create_credentials_file: false
+      - name: Retrieve private input using read-only identity
+        env:
+          DRIVE_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+        run: |
+          umask 077
+          curl --fail --silent --show-error -H "Authorization: Bearer $DRIVE_ACCESS_TOKEN" "https://www.googleapis.com/drive/v3/files/1JaztnivYgKz3ILVclttZ5QVjKwxM09v8?alt=media" -o "$RUNNER_TEMP/fasih-bundle.zip"
+          python -m zipfile -t "$RUNNER_TEMP/fasih-bundle.zip"
       - name: Generate bounded ten-clip pilot
         env:
+          FASIH_BUNDLE_PATH: ${{ runner.temp }}/fasih-bundle.zip
           MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
           MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
           DRIVE_CLIENT_ID: ${{ secrets.DRIVE_CLIENT_ID }}
@@ -64,3 +81,6 @@ jobs:
           set +x
           modal app list >/dev/null
           timeout 1500s modal run batch/modal_audio_pilot.py
+      - name: Remove private input
+        if: always()
+        run: rm -f "$RUNNER_TEMP/fasih-bundle.zip"
