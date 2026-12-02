@@ -22,7 +22,7 @@ image = (modal.Image.debian_slim(python_version="3.11")
     .add_local_file(str(ROOT/"modal_gpu_renderer.py"), "/opt/fasih/renderer.py"))
 
 @app.function(image=image, gpu="T4", cpu=2.0, memory=8192,
-              timeout=2400, startup_timeout=120, max_containers=1,
+              timeout=3600, startup_timeout=120, max_containers=1,
               min_containers=0, scaledown_window=2, retries=0)
 def render(payload: bytes, grades: list[int]):
     started=time.monotonic()
@@ -33,13 +33,13 @@ def render(payload: bytes, grades: list[int]):
         bundle.write_bytes(payload)
         for grade in grades:
             out=p/str(grade)
-            subprocess.run([sys.executable,"/opt/fasih/renderer.py",str(bundle),str(out),"--grade",str(grade),"--limit",str(300),"--fasih-revision",FASIH,"--kokoro-revision",KOKORO],check=True,timeout=2200)
+            subprocess.run([sys.executable,"/opt/fasih/renderer.py",str(bundle),str(out),"--grade",str(grade),"--limit",str(500),"--fasih-revision",FASIH,"--kokoro-revision",KOKORO],check=True,timeout=3400)
             result[grade]={f.name:f.read_bytes() for f in out.iterdir() if f.suffix in (".mp3",".json")}
     print("GPU_RENDER_SECONDS",round(time.monotonic()-started,2),flush=True)
     return result
 
 def plan(bundle, store, grades=(3,4), limit=5):
-    if not 2<=limit<=300 or any(g not in (3,4,5) for g in grades): raise ValueError("Invalid bounded plan")
+    if not 2<=limit<=500 or any(g not in (3,4,5) for g in grades): raise ValueError("Invalid bounded plan")
     catalog=json.loads(bundle.read("clip_catalog.json"))
     reduced={}
     selected={}
