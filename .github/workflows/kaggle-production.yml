@@ -100,29 +100,30 @@ jobs:
               echo 'Pilot required before scaling'
               exit 1
             fi
-            if ! kaggle kernels list --mine --search fasih-private-production --csv > production/existing.csv 2>/dev/null; then
-              echo 'Authenticated notebook listing failed; refusing submission'
-              exit 1
-            fi
             python - <<'PY'
-          import csv, pathlib, io
-          raw=pathlib.Path("production/existing.csv").read_text(encoding="utf-8-sig").strip()
-          if "ibrahimsharifi/fasih-private-production" in raw.lower():
-              raise RuntimeError("Notebook exists but status unavailable; refusing duplicate")
-          if raw.lower() not in ("no kernels found", "no kernels found.", "no notebooks found", "no notebooks found."):
-              rows=csv.DictReader(io.StringIO(raw))
-              fields=[s.strip().lower() for s in (rows.fieldnames or [])]
-              if "ref" not in fields:
-                  # Do not infer absence from an unfamiliar response.
-                  # Reveal only normalized header labels from a fixed allowlist.
-                  allowed={"ref","reference","id","title","name","kernelref","kernel_ref","url","status","message","error"}
-                  print("Listing recognized headers:",[v for v in fields if v in allowed])
-                  if not any(v in fields for v in ("reference","kernelref","kernel_ref","url","id")):
-                      raise RuntimeError("Unrecognized Kaggle listing format")
-              if any(any(v and "fasih-private-production" in str(v).lower() for v in row.values()) for row in rows):
-                  raise RuntimeError("Possible existing production notebook; refusing duplicate")
-          print("Production notebook absent from authenticated listing")
+          from kaggle.api.kaggle_api_extended import KaggleApi
+          api=KaggleApi()
+          api.authenticate()
+          target="ibrahimsharifi/fasih-private-production"
+          control="ibrahimsharifi/fasih-private-audio-smoke"
+          refs=set()
+          for page in range(1,101):
+              items=api.kernels_list(mine=True,page=page,page_size=100)
+              if not isinstance(items,list):
+                  raise RuntimeError("Kaggle SDK listing did not return a list")
+              for item in items:
+                  ref=getattr(item,"ref",None)
+                  if not isinstance(ref,str) or "/" not in ref:
+                      raise RuntimeError("Invalid notebook reference from SDK")
+                  refs.add(ref.lower())
+              if len(items)<100: break
+          else:
+              raise RuntimeError("Notebook listing exceeded safety limit")
+          if control not in refs:
+              raise RuntimeError("Known private smoke notebook not visible; refusing submission")
+          if target in refs:
+              raise RuntimeError("Production notebook exists but status unavailable; refusing duplicate")
+          print("SDK verified account and absence of production notebook")
           PY
-            rm -f production/existing.csv
           fi
           kaggle kernels push -p production
