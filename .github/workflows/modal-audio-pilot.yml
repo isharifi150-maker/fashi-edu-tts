@@ -1,4 +1,4 @@
-name: Modal indexed production - grades 3 to 5 - 80 each
+name: Modal indexed production - grades 3 to 5 - 300 each
 on:
   push:
     branches: [safe-small-batches]
@@ -13,7 +13,7 @@ concurrency:
 jobs:
   pilot:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 150
     strategy:
       fail-fast: false
       max-parallel: 3
@@ -87,6 +87,7 @@ jobs:
       - name: Index actual Drive files before starting Modal
         env:
           FASIH_GRADE: ${{ matrix.grade }}
+          FASIH_BATCH_LIMIT: '300'
           FASIH_BUNDLE_PATH: ${{ runner.temp }}/fasih-bundle.zip
           FASIH_PLAN_PATH: ${{ runner.temp }}/fasih-plan.zip
           FASIH_SELECTION_PATH: ${{ runner.temp }}/fasih-selection.json
@@ -96,7 +97,7 @@ jobs:
         run: |
           umask 077
           PYTHONPATH=batch python -c 'from modal_audio_pilot import prepare; prepare()'
-      - name: Generate bounded 80-clip batch
+      - name: Generate bounded 300-clip batch
         env:
           FASIH_BUNDLE_PATH: ${{ runner.temp }}/fasih-bundle.zip
           FASIH_PLAN_PATH: ${{ runner.temp }}/fasih-plan.zip
@@ -108,9 +109,9 @@ jobs:
           DRIVE_REFRESH_TOKEN: ${{ secrets.DRIVE_REFRESH_TOKEN }}
         run: |
           set +x
-          python -c 'import json,os; assert sum(map(len,json.load(open(os.environ["FASIH_SELECTION_PATH"])).values())) in range(1,81)'
+          python -c 'import json,os; assert sum(map(len,json.load(open(os.environ["FASIH_SELECTION_PATH"])).values())) in range(1,301)'
           modal app list >/dev/null
-          timeout 4800s modal run batch/modal_audio_pilot.py
+          timeout 8400s modal run batch/modal_audio_pilot.py
       - name: Remove private input
         if: always()
         run: rm -f "$RUNNER_TEMP/grade5.docx" "$RUNNER_TEMP/fasih-bundle.zip" "$RUNNER_TEMP/fasih-plan.zip" "$RUNNER_TEMP/fasih-selection.json"
