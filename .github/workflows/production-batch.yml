@@ -1,4 +1,4 @@
-name: Four lane private production batch
+name: Grades 1 and 2 - next 80 unique clips
 on:
   push:
     branches: [safe-small-batches]
@@ -46,6 +46,26 @@ jobs:
           except RuntimeError: pass
           else: raise AssertionError('overwrite allowed')
           print('Checkpoint protection passed')
+          import hashlib, json, tempfile
+          key='a'*64
+          profile={'renderer':'split-ar-v2'}
+          base='fasih-v1-g1-'+key
+          audio=b'test audio'
+          files={base+'.mp3':audio,base+'.json':json.dumps({'profile':profile,'sha256':hashlib.sha256(audio).hexdigest()}).encode()}
+          d.get=lambda name: files.get(name)
+          with tempfile.TemporaryDirectory() as out:
+              assert d.restore_clip(1,key,out,profile)
+              assert not d.restore_clip(1,'b'*64,out,profile)
+              files.pop(base+'.json')
+              try: d.restore_clip(1,key,out,profile)
+              except RuntimeError as e: assert str(e).startswith('Existing ')
+              else: raise AssertionError('orphan audio would be regenerated')
+              files.clear()
+              files[base+'-split-ar-v2.mp3']=audio
+              try: d.restore_clip(1,key,out,profile)
+              except RuntimeError as e: assert str(e).startswith('Existing ')
+              else: raise AssertionError('alternate name would be regenerated')
+          print('Legacy and alternate checkpoint protection passed')
           PY
   pilot:
     needs: preflight
