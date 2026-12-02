@@ -1,5 +1,5 @@
 """OAuth drive.file storage; never log credentials or curriculum content."""
-import os, json, hashlib, urllib.request as u, urllib.parse as p
+import os, json, hashlib, uuid, urllib.request as u, urllib.parse as p
 from pathlib import Path
 
 class DriveStore:
@@ -39,8 +39,10 @@ class DriveStore:
                 root=folder("Fasih-TTS-Generated-Audio")
                 grade=int(match[1])
                 body["parents"]=[folder(["01 - We Can 1","02 - We Can 2","03 - We Can 3","04 - Top Goal 1"][grade-1],root)]
-            fid=json.loads(self.call(self.base,json.dumps(body).encode()))["id"]
-        self.call("https://www.googleapis.com/upload/drive/v3/files/"+fid+"?uploadType=media",payload,"PATCH","application/octet-stream")
+            boundary="fasih_"+uuid.uuid4().hex
+            sep=("--"+boundary+"\r\n").encode()
+            multipart=(sep+b"Content-Type: application/json; charset=UTF-8\r\n\r\n"+json.dumps(body).encode()+b"\r\n"+sep+b"Content-Type: application/octet-stream\r\n\r\n"+payload+b"\r\n"+("--"+boundary+"--\r\n").encode())
+            fid=json.loads(self.call("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id",multipart,"POST","multipart/related; boundary="+boundary))["id"]
         if self.call(self.base+"/"+fid+"?alt=media")!=payload: raise RuntimeError("Checkpoint verification failed")
     def get(self,name):
         fid=self.find(name)
@@ -56,11 +58,13 @@ class DriveStore:
     def restore_clip(self,grade,key,output,profile):
         prefix=f"fasih-v1-g{grade}-{key}" + ("-split-ar-v2" if profile=="split-ar-v2" else "")
         raw=self.get(prefix+".json")
-        if not raw: return False
+        if raw is None:
+            if self.find(prefix+".mp3"): raise RuntimeError("Existing audio without metadata; refusing regeneration")
+            return False
         meta=json.loads(raw)
-        if meta.get("profile")!=profile: return False
+        if meta.get("profile")!=profile: raise RuntimeError("Existing checkpoint profile differs; refusing regeneration")
         audio=self.get(prefix+".mp3")
-        if audio is None or hashlib.sha256(audio).hexdigest()!=meta.get("sha256"): return False
+        if not audio or hashlib.sha256(audio).hexdigest()!=meta.get("sha256"): raise RuntimeError("Existing checkpoint checksum mismatch; refusing regeneration")
         output=Path(output); output.mkdir(parents=True,exist_ok=True)
         for suffix,data in ((".mp3",audio),(".json",raw)):
             target=output/(key+suffix); tmp=target.with_suffix(target.suffix+".tmp")
