@@ -1,4 +1,4 @@
-name: Modal indexed production - grades 3 and 4 - 80 each
+name: Modal indexed production - grades 3 to 5 - 80 each
 on:
   push:
     branches: [safe-small-batches]
@@ -16,9 +16,9 @@ jobs:
     timeout-minutes: 90
     strategy:
       fail-fast: false
-      max-parallel: 2
+      max-parallel: 3
       matrix:
-        grade: [3, 4]
+        grade: [3, 4, 5]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -68,12 +68,22 @@ jobs:
           access_token_scopes: https://www.googleapis.com/auth/drive.readonly
           create_credentials_file: false
       - name: Retrieve private input using read-only identity
+        if: matrix.grade != 5
         env:
           DRIVE_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
         run: |
           umask 077
           curl --fail --silent --show-error -H "Authorization: Bearer $DRIVE_ACCESS_TOKEN" "https://www.googleapis.com/drive/v3/files/1JaztnivYgKz3ILVclttZ5QVjKwxM09v8?alt=media" -o "$RUNNER_TEMP/fasih-bundle.zip"
           python -m zipfile -t "$RUNNER_TEMP/fasih-bundle.zip"
+      - name: Compile reviewed grade-five private input
+        if: matrix.grade == 5
+        env:
+          DRIVE_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+        run: |
+          umask 077
+          curl --fail --silent --show-error -H "Authorization: Bearer $DRIVE_ACCESS_TOKEN" "https://www.googleapis.com/drive/v3/files/12iIhSX6PaKVojwGFv7BJfxmAOaeHVz88?alt=media" -o "$RUNNER_TEMP/grade5.docx"
+          python batch/prepare_grade5.py "$RUNNER_TEMP/grade5.docx" "$RUNNER_TEMP/fasih-bundle.zip"
+          python batch/modal_gpu_renderer.py "$RUNNER_TEMP/fasih-bundle.zip" "$RUNNER_TEMP/grade5-check" --grade 5 --plan-only
       - name: Index actual Drive files before starting Modal
         env:
           FASIH_GRADE: ${{ matrix.grade }}
@@ -103,4 +113,4 @@ jobs:
           timeout 4800s modal run batch/modal_audio_pilot.py
       - name: Remove private input
         if: always()
-        run: rm -f "$RUNNER_TEMP/fasih-bundle.zip" "$RUNNER_TEMP/fasih-plan.zip" "$RUNNER_TEMP/fasih-selection.json"
+        run: rm -f "$RUNNER_TEMP/grade5.docx" "$RUNNER_TEMP/fasih-bundle.zip" "$RUNNER_TEMP/fasih-plan.zip" "$RUNNER_TEMP/fasih-selection.json"
