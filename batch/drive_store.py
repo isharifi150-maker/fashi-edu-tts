@@ -6,6 +6,7 @@ class DriveStore:
     def __init__(self):
         self.token=None
         self._indexes={}
+        self._folders={}
         self.base="https://www.googleapis.com/drive/v3/files"
     def refresh(self):
         data=p.urlencode(dict(client_id=os.environ["DRIVE_CLIENT_ID"],client_secret=os.environ["DRIVE_CLIENT_SECRET"],refresh_token=os.environ["DRIVE_REFRESH_TOKEN"],grant_type="refresh_token")).encode()
@@ -22,7 +23,7 @@ class DriveStore:
                 raise RuntimeError(f"Drive HTTP {e.code}") from None
     def find(self,name,live=False):
         import re
-        match=re.fullmatch(r"fasih-v1-g([1-4])-[0-9a-f]{64}(?:-split-ar-v2)?\.(mp3|json)",name)
+        match=re.fullmatch(r"fasih-v1-g([1-5])-[0-9a-f]{64}(?:-split-ar-v2)?\.(mp3|json)",name)
         if match and not live:
             grade=int(match[1])
             if grade not in self._indexes:
@@ -56,12 +57,14 @@ class DriveStore:
         if not fid:
             body={"name":name,"mimeType":"application/octet-stream"}
             import re
-            match=re.fullmatch(r"fasih-v1-g([1-4])-[0-9a-f]{64}(?:-split-ar-v2)?\.(mp3|json)",name)
+            match=re.fullmatch(r"fasih-v1-g([1-5])-[0-9a-f]{64}(?:-split-ar-v2)?\.(mp3|json)",name)
             if match:
                 from organize_drive import folder
-                root=folder("Fasih-TTS-Generated-Audio")
                 grade=int(match[1])
-                body["parents"]=[folder(["01 - We Can 1","02 - We Can 2","03 - We Can 3","04 - Top Goal 1"][grade-1],root)]
+                if grade not in self._folders:
+                    root=folder("Fasih-TTS-Generated-Audio")
+                    self._folders[grade]=folder(["01 - We Can 1","02 - We Can 2","03 - We Can 3","04 - Top Goal 1","05 - Top Goal 2"][grade-1],root)
+                body["parents"]=[self._folders[grade]]
             boundary="fasih_"+uuid.uuid4().hex
             sep=("--"+boundary+"\r\n").encode()
             multipart=(sep+b"Content-Type: application/json; charset=UTF-8\r\n\r\n"+json.dumps(body).encode()+b"\r\n"+sep+b"Content-Type: application/octet-stream\r\n\r\n"+payload+b"\r\n"+("--"+boundary+"--\r\n").encode())
