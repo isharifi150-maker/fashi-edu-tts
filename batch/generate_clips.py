@@ -19,6 +19,23 @@ def split_ar(text, limit=150):
     if " ".join(parts)!=" ".join(text.split()): raise ValueError("Text mismatch")
     return parts
 
+def indexed_pending(store, grade, keys, limit):
+    pending=[]; protected=0; conflicts=0
+    for key in keys:
+        base=f"fasih-v1-g{grade}-{key}"
+        try:
+            found=[store.find(prefix+ext) for prefix in (base,base+"-split-ar-v2") for ext in (".mp3",".json")]
+        except RuntimeError as e:
+            if str(e)!="Ambiguous checkpoint": raise
+            protected+=1; conflicts+=1; continue
+        if any(found):
+            protected+=1
+            if not ((found[0] and found[1] and not any(found[2:])) or (found[2] and found[3] and not any(found[:2]))):
+                conflicts+=1
+            continue
+        if len(pending)<limit: pending.append(key)
+    return pending,protected,conflicts
+
 def main():
     ap=argparse.ArgumentParser()
     ap.add_argument("bundle",type=Path)
@@ -27,6 +44,7 @@ def main():
     ap.add_argument("--limit",type=int,default=5)
     ap.add_argument("--plan-only",action="store_true")
     ap.add_argument("--drive",action="store_true")
+    ap.add_argument("--indexed",action="store_true")
     ap.add_argument("--fasih-revision")
     ap.add_argument("--kokoro-revision")
     a=ap.parse_args()
@@ -60,22 +78,32 @@ def main():
     if a.drive:
         from drive_store import DriveStore
         store=DriveStore()
-    pending=[]
-    conflicts=0
-    restored=0
-    for k in keys:
-        if ready(k): continue
-        if store:
-            try:
-                if store.restore_clip(a.grade,k,a.output,clip_profile(k)):
-                    restored+=1
+    protected=0
+    if a.indexed:
+        if not store: ap.error("--indexed requires --drive")
+        import time
+        started=time.monotonic()
+        pending,protected,conflicts=indexed_pending(store,a.grade,keys,a.limit)
+        pending=[k for k in pending if not ready(k)]
+        print("INDEX_SECONDS",round(time.monotonic()-started,2),flush=True)
+        print("INDEX_PLAN",a.grade,"total",len(keys),"protected_present",protected,"conflicts",conflicts,"selected",len(pending),flush=True)
+    else:
+        pending=[]
+        conflicts=0
+        restored=0
+        for k in keys:
+            if ready(k): continue
+            if store:
+                try:
+                    if store.restore_clip(a.grade,k,a.output,clip_profile(k)):
+                        restored+=1
+                        continue
+                except RuntimeError as e:
+                    if not str(e).startswith("Existing "): raise
+                    conflicts+=1
+                    print("CHECKPOINT_CONFLICT",k,flush=True)
                     continue
-            except RuntimeError as e:
-                if not str(e).startswith("Existing "): raise
-                conflicts+=1
-                print("CHECKPOINT_CONFLICT",k,flush=True)
-                continue
-        if len(pending)<a.limit: pending.append(k)
+            if len(pending)<a.limit: pending.append(k)
     print("CHECKPOINT_SUMMARY",a.grade,"total",len(keys),"verified",sum(ready(k) for k in keys),"conflicts",conflicts,"selected",len(pending),flush=True)
     if not pending: return
     import torch, numpy as np, soundfile as sf, imageio_ffmpeg
@@ -93,7 +121,7 @@ def main():
         lat=torch.load(path+"/speaker_latents.pt",map_location="cpu",weights_only=True)
     if any(catalog[k]["language"]=="en" for k in pending):
         from kokoro import KPipeline, KModel
-        path=Path(snapshot_download("hexgrad/Kokoro-82M",revision=a.kokoro_revision))
+        path=Path(snapshot_download("hexgrad/Kokoro-82M",revision=a.kokoro_revision,allow_patterns=["config.json","kokoro-v1_0.pth","voices/am_michael.pt"]))
         km=KModel(repo_id="hexgrad/Kokoro-82M",config=str(path/"config.json"),model=str(path/"kokoro-v1_0.pth")).to("cpu").eval()
         english=KPipeline(lang_code="a",model=km,repo_id="hexgrad/Kokoro-82M",device="cpu")
         voice=torch.load(path/"voices/am_michael.pt",map_location="cpu",weights_only=True)
@@ -118,5 +146,5 @@ def main():
             os.replace(meta,a.output/(k+".json"))
         if store: store.save_clip(a.grade,k,a.output)
         print("Completed",k,flush=True)
-    print("Ready",sum(ready(k) for k in keys),"/",len(keys),"new",len(pending),"conflicts",conflicts,flush=True)
+    print("Ready",sum(ready(k) for k in keys),"/",len(keys),"new",len(pending),"protected_present",protected,"conflicts",conflicts,flush=True)
 if __name__=="__main__": main()
