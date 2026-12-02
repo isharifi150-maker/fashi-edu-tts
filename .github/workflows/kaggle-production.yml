@@ -113,8 +113,12 @@ jobs:
               rows=csv.DictReader(io.StringIO(raw))
               fields=[s.strip().lower() for s in (rows.fieldnames or [])]
               if "ref" not in fields:
-                  print("Listing format diagnostic: bytes",len(raw),"lines",len(raw.splitlines()),"header fields",len(fields))
-                  raise RuntimeError("Unrecognized Kaggle listing format")
+                  # Do not infer absence from an unfamiliar response.
+                  # Reveal only normalized header labels from a fixed allowlist.
+                  allowed={"ref","reference","id","title","name","kernelref","kernel_ref","url","status","message","error"}
+                  print("Listing recognized headers:",[v for v in fields if v in allowed])
+                  if not any(v in fields for v in ("reference","kernelref","kernel_ref","url","id")):
+                      raise RuntimeError("Unrecognized Kaggle listing format")
               if any(any(v and "fasih-private-production" in str(v).lower() for v in row.values()) for row in rows):
                   raise RuntimeError("Possible existing production notebook; refusing duplicate")
           print("Production notebook absent from authenticated listing")
