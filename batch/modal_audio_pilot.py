@@ -76,10 +76,8 @@ def plan(bundle, store):
 def main():
     from drive_store import DriveStore
     store=DriveStore()
-    start=time.monotonic()
-    with zipfile.ZipFile(os.environ["FASIH_BUNDLE_PATH"]) as bundle:
-        payload,selected=plan(bundle,store)
-    print("INDEX_SECONDS",round(time.monotonic()-start,2),flush=True)
+    payload=Path(os.environ["FASIH_PLAN_PATH"]).read_bytes()
+    selected={int(k):v for k,v in json.loads(Path(os.environ["FASIH_SELECTION_PATH"]).read_text()).items()}
     grades=[g for g,keys in selected.items() if keys]
     if not grades: return
     # No Drive credentials are supplied to the remote function.
@@ -98,3 +96,15 @@ def main():
                 store.save_clip(grade,key,out)
                 print("DRIVE_VERIFIED_NEW",grade,key,flush=True)
     print("PILOT_FINISHED",sum(map(len,selected.values())),flush=True)
+
+
+def prepare():
+    from drive_store import DriveStore
+    store=DriveStore()
+    start=time.monotonic()
+    with zipfile.ZipFile(os.environ["FASIH_BUNDLE_PATH"]) as bundle:
+        payload,selected=plan(bundle,store)
+    Path(os.environ["FASIH_PLAN_PATH"]).write_bytes(payload)
+    Path(os.environ["FASIH_SELECTION_PATH"]).write_text(json.dumps(selected))
+    print("INDEX_SECONDS",round(time.monotonic()-start,2),flush=True)
+    print("REAL_DRIVE_INDEX_OK",sum(map(len,selected.values())),flush=True)
