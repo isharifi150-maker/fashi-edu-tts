@@ -77,7 +77,7 @@ def main():
     from drive_store import DriveStore
     store=DriveStore()
     start=time.monotonic()
-    with zipfile.ZipFile(io.BytesIO(store.call(store.base+"/1JaztnivYgKz3ILVclttZ5QVjKwxM09v8?alt=media"))) as bundle:
+    with zipfile.ZipFile(os.environ["FASIH_BUNDLE_PATH"]) as bundle:
         payload,selected=plan(bundle,store)
     print("INDEX_SECONDS",round(time.monotonic()-start,2),flush=True)
     grades=[g for g,keys in selected.items() if keys]
