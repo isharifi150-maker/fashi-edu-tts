@@ -1,0 +1,72 @@
+name: Kaggle production and Drive verification
+on:
+  push:
+    branches: [kaggle-connection-test]
+    paths: ['.github/workflows/kaggle-production-status.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  submit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install 'kaggle>=1.8,<2' 'kagglehub>=0.4.1,<1' six
+      - name: Check private production status
+        env:
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+        run: |
+          set +x
+          umask 077
+          mkdir -p ~/.kaggle smoke
+          python - <<'PY'
+          import os,pathlib,re,json
+          raw=re.sub(r"^(export\s+)?KAGGLE_API_TOKEN=", "", os.environ["KAGGLE_API_TOKEN"].strip()).strip().strip("'\"")
+          assert re.fullmatch(r"KGAT_[A-Za-z0-9_-]+",raw)
+          pathlib.Path.home().joinpath(".kaggle/access_token").write_text(raw)
+          pathlib.Path("smoke/kernel-metadata.json").write_text(json.dumps({"id":"ibrahimsharifi/fasih-private-production","title":"Fasih private audio smoke","code_file":"smoke.py","language":"python","kernel_type":"script","is_private":True,"enable_gpu":True,"enable_internet":True,"dataset_sources":[],"competition_sources":[],"kernel_sources":[]}))
+          PY
+          unset KAGGLE_API_TOKEN
+          trap 'rm -f ~/.kaggle/access_token' EXIT
+          kaggle kernels status ibrahimsharifi/fasih-private-production
+      - name: Verify saved grade 3 and 4 checkpoints in Drive
+        env:
+          DRIVE_CLIENT_ID: ${{ secrets.DRIVE_CLIENT_ID }}
+          DRIVE_CLIENT_SECRET: ${{ secrets.DRIVE_CLIENT_SECRET }}
+          DRIVE_REFRESH_TOKEN: ${{ secrets.DRIVE_REFRESH_TOKEN }}
+        run: |
+          PYTHONPATH=batch python - <<'PY'
+          import json, hashlib, re, urllib.parse as p
+          from drive_store import DriveStore
+          s=DriveStore()
+          for grade in (3,4):
+              files={}
+              token=None
+              while True:
+                  params={"q":f"trashed = false and name contains 'fasih-v1-g{grade}-'","fields":"nextPageToken,files(id,name,size,createdTime)","pageSize":1000}
+                  if token: params["pageToken"]=token
+                  result=json.loads(s.call(s.base+"?"+p.urlencode(params)))
+                  for f in result["files"]:
+                      if re.fullmatch(r"fasih-v1-g"+str(grade)+r"-[0-9a-f]{64}(?:-split-ar-v2)?\.(mp3|json)",f["name"]):
+                          files.setdefault(f["name"],[]).append(f)
+                  token=result.get("nextPageToken")
+                  if not token: break
+              verified=0
+              recent=0
+              for name,entries in files.items():
+                  if not name.endswith(".mp3") or len(entries)!=1: continue
+                  meta=files.get(name[:-4]+".json",[])
+                  if len(meta)!=1: continue
+                  try:
+                      audio=s.call(s.base+"/"+entries[0]["id"]+"?alt=media")
+                      m=json.loads(s.call(s.base+"/"+meta[0]["id"]+"?alt=media"))
+                      if audio and hashlib.sha256(audio).hexdigest()==m.get("sha256"):
+                          verified+=1
+                          if entries[0].get("createdTime","") >= "2026-12-02T03:56:55": recent+=1
+                  except (ValueError,RuntimeError): continue
+              print("DRIVE_GRADE",grade,"MP3",sum(n.endswith(".mp3") for n in files),"VERIFIED",verified,"CREATED_AFTER_SUBMISSION",recent,flush=True)
+          PY
