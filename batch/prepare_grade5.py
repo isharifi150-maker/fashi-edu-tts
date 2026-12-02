@@ -20,7 +20,16 @@ def compile_grade5(text):
         if (actual_unit,int(h.group(1)))!=(unit,lesson): raise ValueError("Lesson sequence changed")
         body=text[h.end():headings[i+1].start() if i+1<len(headings) else len(text)]
         marks=list(re.finditer(r"^الشريحة (\d+) ·[^\n]*$",body,re.M))
-        if [int(m.group(1)) for m in marks]!=list(range(1,count+1)): raise ValueError("Reviewed slide sequence mismatch")
+        numbers=[int(m.group(1)) for m in marks]
+        # Three reviewed lessons contain a documented continuation counter reset.
+        # Only accept the exact audited patterns and retain the true lesson-local order.
+        reset={(1,4):12,(1,5):14,(2,1):13}.get((unit,lesson))
+        normal=list(range(1,count+1))
+        allowed=list(range(1,reset+1))+list(range(1,count-reset+1)) if reset else normal
+        if numbers!=normal and numbers!=allowed:
+            raise ValueError(f"Reviewed slide sequence mismatch: unit={unit}, lesson={lesson}, expected={count}, found={len(numbers)}, numbers={numbers}")
+        if numbers!=normal:
+            print("GRADE5_SEQUENCE_CORRECTED",unit,lesson,reset,count,flush=True)
         for j,m in enumerate(marks):
             block=body[m.end():marks[j+1].start() if j+1<len(marks) else len(body)]
             fields=re.search(r"^الشرح الصوتي لإبراهيم\s*\n(.*?)^مقاطع النطق الإنجليزية\s*\n(.*?)^نوع النشاط التفاعلي\s*$",block,re.M|re.S)
