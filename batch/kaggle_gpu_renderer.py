@@ -78,6 +78,7 @@ def main():
         if len(pending)<a.limit: pending.append(k)
     print("CHECKPOINT_SUMMARY",a.grade,"total",len(keys),"verified",sum(ready(k) for k in keys),"conflicts",conflicts,"selected",len(pending),flush=True)
     if not pending: return
+    os.environ['MPLBACKEND']='Agg'
     import torch, numpy as np, soundfile as sf, imageio_ffmpeg
     from huggingface_hub import snapshot_download
     model=english=lat=None
