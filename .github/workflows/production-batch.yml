@@ -34,12 +34,12 @@ jobs:
           assert ' '.join(parts) == ' '.join(text.split())
           print('Arabic split integrity passed')
           PY
-      - name: Verify immutable checkpoint behavior
+      - name: Verify indexed immutable checkpoint behavior
         run: |
           PYTHONPATH=batch python - <<'PY'
           from drive_store import DriveStore
           d=DriveStore()
-          d.find=lambda name: 'existing'
+          d.find=lambda name, live=False: 'existing'
           d.call=lambda url,*args: b'original' if not args else (_ for _ in ()).throw(AssertionError('unexpected write'))
           d.put('test',b'original')
           try: d.put('test',b'changed')
