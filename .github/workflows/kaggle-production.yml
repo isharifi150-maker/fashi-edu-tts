@@ -47,6 +47,7 @@ jobs:
           from kaggle_secrets import UserSecretsClient
           secrets=UserSecretsClient()
           env=dict(os.environ)
+          env['MPLBACKEND']='Agg'
           for name in ("DRIVE_CLIENT_ID","DRIVE_CLIENT_SECRET","DRIVE_REFRESH_TOKEN"):
               try:
                   env[name]=secrets.get_secret(name)
@@ -74,6 +75,7 @@ jobs:
                   subprocess.check_call([py,str(p/"kaggle_gpu_renderer.py"),str(bundle),str(p/("grade-"+str(grade))),"--grade",str(grade),"--limit",str(LIMIT),"--drive","--fasih-revision","348f715a4fe52fd4dd39240f420ace2ea29150a3","--kokoro-revision","f3ff3571791e39611d31c381e3a41a3af07b4987"],env=env,cwd=d)
               print("PRODUCTION_BATCH_FINISHED",flush=True)
           '''
+          for name,source in files.items(): compile(source,name,"exec")
           code="FILES="+repr(files)+"\nLIMIT="+repr(limit)+"\n"+code
           compile(code,"production","exec")
           p.joinpath("production.ipynb").write_text(json.dumps({"cells":[{"cell_type":"code","execution_count":None,"metadata":{},"outputs":[],"source":code.splitlines(keepends=True)}],"metadata":{"kernelspec":{"display_name":"Python 3","language":"python","name":"python3"}},"nbformat":4,"nbformat_minor":4}))
