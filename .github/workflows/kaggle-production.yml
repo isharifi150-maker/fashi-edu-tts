@@ -105,13 +105,18 @@ jobs:
               exit 1
             fi
             python - <<'PY'
-          import csv
-          with open("production/existing.csv",newline="") as f:
-              rows=csv.DictReader(f)
-              if not rows.fieldnames or "ref" not in rows.fieldnames:
+          import csv, pathlib, io
+          raw=pathlib.Path("production/existing.csv").read_text(encoding="utf-8-sig").strip()
+          if "ibrahimsharifi/fasih-private-production" in raw.lower():
+              raise RuntimeError("Notebook exists but status unavailable; refusing duplicate")
+          if raw.lower() not in ("no kernels found", "no kernels found.", "no notebooks found", "no notebooks found."):
+              rows=csv.DictReader(io.StringIO(raw))
+              fields=[s.strip().lower() for s in (rows.fieldnames or [])]
+              if "ref" not in fields:
+                  print("Listing format diagnostic: bytes",len(raw),"lines",len(raw.splitlines()),"header fields",len(fields))
                   raise RuntimeError("Unrecognized Kaggle listing format")
-              if any(row["ref"].strip().lower()=="ibrahimsharifi/fasih-private-production" for row in rows):
-                  raise RuntimeError("Notebook exists but status unavailable; refusing duplicate")
+              if any(any(v and "fasih-private-production" in str(v).lower() for v in row.values()) for row in rows):
+                  raise RuntimeError("Possible existing production notebook; refusing duplicate")
           print("Production notebook absent from authenticated listing")
           PY
             rm -f production/existing.csv
