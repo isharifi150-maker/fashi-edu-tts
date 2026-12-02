@@ -23,7 +23,7 @@ def main():
     ap=argparse.ArgumentParser()
     ap.add_argument("bundle",type=Path)
     ap.add_argument("output",type=Path)
-    ap.add_argument("--grade",type=int,choices=range(1,5),required=True)
+    ap.add_argument("--grade",type=int,choices=range(1,6),required=True)
     ap.add_argument("--limit",type=int,default=5)
     ap.add_argument("--plan-only",action="store_true")
     ap.add_argument("--drive",action="store_true")
@@ -40,7 +40,7 @@ def main():
         c=catalog[k]
         if c["language"] not in ("ar","en") or not c["text"].strip(): raise ValueError("Invalid clip")
         if c["language"]=="ar" and (c["voice"]!="fasih" or c["speed"]!=1): raise ValueError("Invalid Arabic settings")
-        if c["language"]=="en" and c["speed"]!={1:.85,2:.85,3:.90,4:.95}[a.grade]: raise ValueError("Invalid English speed")
+        if c["language"]=="en" and c["speed"]!={1:.85,2:.85,3:.90,4:.95,5:1.0}[a.grade]: raise ValueError("Invalid English speed")
     print(f"Grade {a.grade}: {len(slides)} slides, {len(keys)} clips")
     if a.plan_only: return
     for rev in (a.fasih_revision,a.kokoro_revision):
