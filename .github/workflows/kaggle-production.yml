@@ -1,0 +1,103 @@
+name: Private Kaggle production
+on:
+  push:
+    branches: [kaggle-connection-test]
+    paths: ['.github/workflows/kaggle-production.yml']
+  workflow_dispatch:
+    inputs:
+      limit:
+        description: Clips per grade (80 only after verified pilot)
+        type: choice
+        options: ['5', '80']
+        default: '5'
+permissions:
+  contents: read
+concurrency:
+  group: fasih-kaggle-submit
+  cancel-in-progress: false
+jobs:
+  submit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install 'kaggle>=1.8,<2' 'kagglehub>=0.4.1,<1' six
+      - name: Submit private production notebook
+        env:
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+          LIMIT: ${{ inputs.limit || '5' }}
+        run: |
+          set +x
+          umask 077
+          mkdir -p ~/.kaggle production
+          python - <<'PY'
+          import os,pathlib,re,json
+          raw=re.sub(r"^(export\s+)?KAGGLE_API_TOKEN=", "", os.environ["KAGGLE_API_TOKEN"].strip()).strip().strip("'\"")
+          assert re.fullmatch(r"KGAT_[A-Za-z0-9_-]+",raw)
+          pathlib.Path.home().joinpath(".kaggle/access_token").write_text(raw)
+          p=pathlib.Path("production")
+          p.joinpath("kernel-metadata.json").write_text(json.dumps({"id":"ibrahimsharifi/fasih-private-production","title":"Fasih private production","code_file":"production.ipynb","language":"python","kernel_type":"notebook","is_private":True,"enable_gpu":True,"enable_internet":True,"dataset_sources":[],"competition_sources":[],"kernel_sources":[]}))
+          files={name:pathlib.Path("batch",name).read_text() for name in ("kaggle_gpu_renderer.py","drive_store.py","organize_drive.py")}
+          limit=int(os.environ["LIMIT"])
+          assert limit in (5,80)
+          code = '''import os, sys, subprocess, tempfile, pathlib
+          from kaggle_secrets import UserSecretsClient
+          secrets=UserSecretsClient()
+          env=dict(os.environ)
+          for name in ("DRIVE_CLIENT_ID","DRIVE_CLIENT_SECRET","DRIVE_REFRESH_TOKEN"):
+              try:
+                  env[name]=secrets.get_secret(name)
+              except Exception:
+                  raise RuntimeError("Required notebook secret unavailable: "+name) from None
+              if not env[name]:
+                  raise RuntimeError("Required notebook secret empty: "+name)
+          with tempfile.TemporaryDirectory(dir="/tmp",prefix="fasih-private-") as d:
+              p=pathlib.Path(d)
+              for name,source in FILES.items():
+                  p.joinpath(name).write_text(source)
+              subprocess.check_call([sys.executable,"-m","pip","install","uv"])
+              venv=p/"venv"
+              subprocess.check_call([sys.executable,"-m","uv","venv","--python","3.11",str(venv)])
+              py=str(venv/"bin/python")
+              subprocess.check_call([sys.executable,"-m","uv","pip","install","--python",py,"torch==2.5.1","torchaudio==2.5.1","--index-url","https://download.pytorch.org/whl/cu121"])
+              subprocess.check_call([sys.executable,"-m","uv","pip","install","--python",py,"pip","numpy==1.26.4"])
+              subprocess.check_call([py,"-m","pip","install","numpy==1.26.4","TTS==0.22.0","transformers==4.40.2","huggingface_hub","soundfile","imageio-ffmpeg==0.6.0","kokoro==0.9.4"])
+              subprocess.check_call([py,"-c","import torch,numpy; assert torch.cuda.is_available(); assert torch.tensor([1.0]).numpy()[0]==1.0"])
+              subprocess.check_call(["apt-get","update"])
+              subprocess.check_call(["apt-get","install","-y","espeak-ng"])
+              bundle=p/"bundle.zip"
+              subprocess.check_call([py,"-c","from drive_store import DriveStore; from pathlib import Path; import sys,zipfile; s=DriveStore(); Path(sys.argv[1]).write_bytes(s.call(s.base+'/1JaztnivYgKz3ILVclttZ5QVjKwxM09v8?alt=media')); assert zipfile.is_zipfile(sys.argv[1])",str(bundle)],cwd=d,env=env)
+              for grade in (3,4):
+                  subprocess.check_call([py,str(p/"kaggle_gpu_renderer.py"),str(bundle),str(p/("grade-"+str(grade))),"--grade",str(grade),"--limit",str(LIMIT),"--drive","--fasih-revision","348f715a4fe52fd4dd39240f420ace2ea29150a3","--kokoro-revision","f3ff3571791e39611d31c381e3a41a3af07b4987"],env=env,cwd=d)
+              print("PRODUCTION_BATCH_FINISHED",flush=True)
+          '''
+          code="FILES="+repr(files)+"\nLIMIT="+repr(limit)+"\n"+code
+          compile(code,"production","exec")
+          p.joinpath("production.ipynb").write_text(json.dumps({"cells":[{"cell_type":"code","execution_count":None,"metadata":{},"outputs":[],"source":code.splitlines(keepends=True)}],"metadata":{"kernelspec":{"display_name":"Python 3","language":"python","name":"python3"}},"nbformat":4,"nbformat_minor":4}))
+          PY
+          unset KAGGLE_API_TOKEN
+          trap 'rm -f ~/.kaggle/access_token' EXIT
+          set +e
+          status=$(kaggle kernels status ibrahimsharifi/fasih-private-production 2>&1)
+          rc=$?
+          set -e
+          if [ "$rc" -eq 0 ]; then
+            if ! printf '%s' "$status" | grep -Eiq 'complete|error|cancel'; then
+              echo 'Existing notebook is active or its status is uncertain; refusing duplicate submission'
+              exit 1
+            fi
+            if [ "$LIMIT" = 80 ] && ! printf '%s' "$status" | grep -Eiq 'complete'; then
+              echo 'Pilot not complete; refusing 80-clip batch'
+              exit 1
+            fi
+          elif ! printf '%s' "$status" | grep -Eiq '404|not found'; then
+            echo 'Unable to confirm notebook status; refusing submission'
+            exit 1
+          elif [ "$LIMIT" = 80 ]; then
+            echo 'Pilot required before scaling'
+            exit 1
+          fi
+          kaggle kernels push -p production
