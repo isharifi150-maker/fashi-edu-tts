@@ -80,7 +80,7 @@ jobs:
       - name: Install dependencies
         run: |
           pip install torch==2.5.1 torchaudio==2.5.1 --index-url https://download.pytorch.org/whl/cpu
-          pip install TTS==0.22.0 transformers==4.40.2 huggingface_hub soundfile imageio-ffmpeg==0.6.0 kokoro==0.9.4
+          pip install numpy==1.26.4 TTS==0.22.0 transformers==4.40.2 huggingface_hub soundfile imageio-ffmpeg==0.6.0 kokoro==0.9.4
           sudo apt-get update && sudo apt-get install -y espeak-ng
       - name: Generate next 80 clips per grade
         env:
