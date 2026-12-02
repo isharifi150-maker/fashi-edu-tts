@@ -22,7 +22,7 @@ image = (modal.Image.debian_slim(python_version="3.11")
     .add_local_file(str(ROOT/"modal_gpu_renderer.py"), "/opt/fasih/renderer.py"))
 
 @app.function(image=image, gpu="T4", cpu=2.0, memory=8192,
-              timeout=1200, startup_timeout=120, max_containers=1,
+              timeout=2400, startup_timeout=120, max_containers=1,
               min_containers=0, scaledown_window=2, retries=0)
 def render(payload: bytes, grades: list[int]):
     started=time.monotonic()
@@ -33,13 +33,13 @@ def render(payload: bytes, grades: list[int]):
         bundle.write_bytes(payload)
         for grade in grades:
             out=p/str(grade)
-            subprocess.run([sys.executable,"/opt/fasih/renderer.py",str(bundle),str(out),"--grade",str(grade),"--limit",str(80),"--fasih-revision",FASIH,"--kokoro-revision",KOKORO],check=True,timeout=1100)
+            subprocess.run([sys.executable,"/opt/fasih/renderer.py",str(bundle),str(out),"--grade",str(grade),"--limit",str(300),"--fasih-revision",FASIH,"--kokoro-revision",KOKORO],check=True,timeout=2200)
             result[grade]={f.name:f.read_bytes() for f in out.iterdir() if f.suffix in (".mp3",".json")}
     print("GPU_RENDER_SECONDS",round(time.monotonic()-started,2),flush=True)
     return result
 
 def plan(bundle, store, grades=(3,4), limit=5):
-    if not 2<=limit<=80 or any(g not in (3,4,5) for g in grades): raise ValueError("Invalid bounded plan")
+    if not 2<=limit<=300 or any(g not in (3,4,5) for g in grades): raise ValueError("Invalid bounded plan")
     catalog=json.loads(bundle.read("clip_catalog.json"))
     reduced={}
     selected={}
@@ -104,7 +104,7 @@ def prepare():
     store=DriveStore()
     start=time.monotonic()
     with zipfile.ZipFile(os.environ["FASIH_BUNDLE_PATH"]) as bundle:
-        payload,selected=plan(bundle,store,grades=(int(os.environ.get("FASIH_GRADE","3")),),limit=80)
+        payload,selected=plan(bundle,store,grades=(int(os.environ.get("FASIH_GRADE","3")),),limit=int(os.environ.get("FASIH_BATCH_LIMIT","80")))
     Path(os.environ["FASIH_PLAN_PATH"]).write_bytes(payload)
     Path(os.environ["FASIH_SELECTION_PATH"]).write_text(json.dumps(selected))
     print("INDEX_SECONDS",round(time.monotonic()-start,2),flush=True)
