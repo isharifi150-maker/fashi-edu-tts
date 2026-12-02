@@ -56,17 +56,30 @@ class DriveStore:
         self.put(prefix+".mp3",audio)
         self.put(prefix+".json",json.dumps(meta,sort_keys=True).encode())
     def restore_clip(self,grade,key,output,profile):
-        prefix=f"fasih-v1-g{grade}-{key}" + ("-split-ar-v2" if profile=="split-ar-v2" else "")
-        raw=self.get(prefix+".json")
-        if raw is None:
-            if self.find(prefix+".mp3"): raise RuntimeError("Existing audio without metadata; refusing regeneration")
-            return False
-        meta=json.loads(raw)
-        if meta.get("profile")!=profile: raise RuntimeError("Existing checkpoint profile differs; refusing regeneration")
-        audio=self.get(prefix+".mp3")
-        if not audio or hashlib.sha256(audio).hexdigest()!=meta.get("sha256"): raise RuntimeError("Existing checkpoint checksum mismatch; refusing regeneration")
-        output=Path(output); output.mkdir(parents=True,exist_ok=True)
-        for suffix,data in ((".mp3",audio),(".json",raw)):
-            target=output/(key+suffix); tmp=target.with_suffix(target.suffix+".tmp")
-            tmp.write_bytes(data); tmp.replace(target)
-        return True
+        # Both historical naming variants belong to the same immutable clip.
+        base=f"fasih-v1-g{grade}-{key}"
+        prefixes=(base,base+"-split-ar-v2")
+        present=False
+        for prefix in prefixes:
+            try:
+                raw=self.get(prefix+".json")
+                audio=self.get(prefix+".mp3")
+            except RuntimeError as e:
+                if str(e)=="Ambiguous checkpoint":
+                    raise RuntimeError("Existing duplicate checkpoint; refusing regeneration") from None
+                raise
+            if raw is None and audio is None: continue
+            present=True
+            if not raw or not audio: continue
+            try: meta=json.loads(raw)
+            except (ValueError,TypeError): continue
+            if not isinstance(meta,dict): continue
+            if meta.get("profile")!=profile: continue
+            if hashlib.sha256(audio).hexdigest()!=meta.get("sha256"): continue
+            output=Path(output); output.mkdir(parents=True,exist_ok=True)
+            for suffix,data in ((".mp3",audio),(".json",raw)):
+                target=output/(key+suffix); tmp=target.with_suffix(target.suffix+".tmp")
+                tmp.write_bytes(data); tmp.replace(target)
+            return True
+        if present: raise RuntimeError("Existing checkpoint incomplete or incompatible; refusing regeneration")
+        return False
