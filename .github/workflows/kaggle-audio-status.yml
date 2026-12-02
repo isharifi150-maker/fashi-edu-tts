@@ -1,0 +1,44 @@
+name: Kaggle private audio status
+on:
+  push:
+    branches: [kaggle-connection-test]
+    paths: ['.github/workflows/kaggle-audio-status.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  submit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install 'kaggle>=1.8,<2' 'kagglehub>=0.4.1,<1' six
+      - name: Check private audio test
+        env:
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+        run: |
+          set +x
+          umask 077
+          mkdir -p ~/.kaggle smoke
+          python - <<'PY'
+          import os,pathlib,re,json
+          raw=re.sub(r"^(export\s+)?KAGGLE_API_TOKEN=", "", os.environ["KAGGLE_API_TOKEN"].strip()).strip().strip("'\"")
+          assert re.fullmatch(r"KGAT_[A-Za-z0-9_-]+",raw)
+          pathlib.Path.home().joinpath(".kaggle/access_token").write_text(raw)
+          pathlib.Path("smoke/kernel-metadata.json").write_text(json.dumps({"id":"ibrahimsharifi/fasih-private-audio-smoke","title":"Fasih private audio smoke","code_file":"smoke.py","language":"python","kernel_type":"script","is_private":True,"enable_gpu":True,"enable_internet":True,"dataset_sources":[],"competition_sources":[],"kernel_sources":[]}))
+          PY
+          unset KAGGLE_API_TOKEN
+          trap 'rm -f ~/.kaggle/access_token' EXIT
+          kaggle kernels status ibrahimsharifi/fasih-private-audio-smoke
+          mkdir -p result
+          if kaggle kernels output ibrahimsharifi/fasih-private-audio-smoke -p result; then
+            python - <<'PY'
+          from pathlib import Path
+          files=list(Path("result").rglob("*.mp3"))
+          print("SYNTHETIC_MP3_COUNT",len(files))
+          print("SYNTHETIC_MP3_BYTES",sum(p.stat().st_size for p in files))
+          PY
+          fi
