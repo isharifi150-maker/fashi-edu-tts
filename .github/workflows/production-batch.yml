@@ -117,3 +117,5 @@ jobs:
       - name: Remove private inputs and outputs
         if: always()
         run: rm -rf bundle.zip results before.txt
+
+# Queue next 80 unique clips per grade after current production completes (2026-12-02).
