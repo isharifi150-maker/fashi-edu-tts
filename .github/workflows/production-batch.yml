@@ -1,4 +1,4 @@
-name: Grades 1 and 2 - next 80 unique clips
+name: Grades 1 and 2 - next 200 unique clips
 on:
   push:
     branches: [safe-small-batches]
@@ -33,6 +33,30 @@ jobs:
           assert all(0 < len(p) <= 150 for p in parts)
           assert ' '.join(parts) == ' '.join(text.split())
           print('Arabic split integrity passed')
+          PY
+      - name: Verify fast indexed selection without prior audio downloads
+        run: |
+          PYTHONPATH=batch python - <<'PY'
+          from generate_clips import indexed_pending
+          from drive_store import DriveStore
+          import json
+          from urllib.parse import urlparse,parse_qs
+          keys=[format(i,"064x") for i in range(1,1501)]
+          d=DriveStore()
+          calls=[]
+          base="fasih-v1-g1-"
+          def fake(url,*args):
+              assert not args and "alt=media" not in url
+              q=parse_qs(urlparse(url).query)
+              calls.append(q)
+              if "pageToken" not in q:
+                  return json.dumps({"files":[{"id":str(i),"name":base+k+".mp3"} for i,k in enumerate(keys[:1000])],"nextPageToken":"next"}).encode()
+              return json.dumps({"files":[{"id":"a","name":base+keys[1000]+"-split-ar-v2.json"},{"id":"b","name":base+keys[1001]+".mp3"},{"id":"c","name":base+keys[1001]+".mp3"}]}).encode()
+          d.call=fake
+          pending,protected,conflicts=indexed_pending(d,1,keys,200)
+          assert len(calls)==2 and protected==1002 and conflicts==1002
+          assert pending==keys[1002:1202]
+          print("CPU_INDEX_PREFLIGHT_OK: 1500 candidates, 2 listing requests, 200 selected, zero old audio downloads")
           PY
       - name: Verify indexed immutable checkpoint behavior
         run: |
@@ -70,10 +94,10 @@ jobs:
   pilot:
     needs: preflight
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 180
     strategy:
       fail-fast: false
-      max-parallel: 1
+      max-parallel: 2
       matrix:
         grade: [1, 2]
     steps:
@@ -102,7 +126,7 @@ jobs:
           pip install torch==2.5.1 torchaudio==2.5.1 --index-url https://download.pytorch.org/whl/cpu
           pip install numpy==1.26.4 TTS==0.22.0 transformers==4.40.2 huggingface_hub soundfile imageio-ffmpeg==0.6.0 kokoro==0.9.4
           sudo apt-get update && sudo apt-get install -y espeak-ng
-      - name: Generate next 80 clips per grade
+      - name: Generate next 200 indexed clips per grade
         env:
           DRIVE_CLIENT_ID: ${{ secrets.DRIVE_CLIENT_ID }}
           DRIVE_CLIENT_SECRET: ${{ secrets.DRIVE_CLIENT_SECRET }}
@@ -113,7 +137,7 @@ jobs:
         run: |
           export FASIH_REV="${FASIH_REV:-$(git ls-remote https://huggingface.co/NightPrince/Fasih-TTS-V1 HEAD | cut -f1)}"
           export KOKORO_REV="${KOKORO_REV:-$(git ls-remote https://huggingface.co/hexgrad/Kokoro-82M HEAD | cut -f1)}"
-          python batch/generate_clips.py bundle.zip results --grade ${{ matrix.grade }} --drive --limit 80 --fasih-revision "$FASIH_REV" --kokoro-revision "$KOKORO_REV"
+          python batch/generate_clips.py bundle.zip results --grade ${{ matrix.grade }} --drive --indexed --limit 200 --fasih-revision "$FASIH_REV" --kokoro-revision "$KOKORO_REV"
       - name: Remove private inputs and outputs
         if: always()
         run: rm -rf bundle.zip results before.txt
