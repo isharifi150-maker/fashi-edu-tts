@@ -61,11 +61,22 @@ def main():
         from drive_store import DriveStore
         store=DriveStore()
     pending=[]
+    conflicts=0
+    restored=0
     for k in keys:
         if ready(k): continue
-        if store and store.restore_clip(a.grade,k,a.output,clip_profile(k)): continue
-        pending.append(k)
-        if len(pending)>=a.limit: break
+        if store:
+            try:
+                if store.restore_clip(a.grade,k,a.output,clip_profile(k)):
+                    restored+=1
+                    continue
+            except RuntimeError as e:
+                if not str(e).startswith("Existing "): raise
+                conflicts+=1
+                print("CHECKPOINT_CONFLICT",k,flush=True)
+                continue
+        if len(pending)<a.limit: pending.append(k)
+    print("CHECKPOINT_SUMMARY",a.grade,"total",len(keys),"verified",sum(ready(k) for k in keys),"conflicts",conflicts,"selected",len(pending),flush=True)
     if not pending: return
     import torch, numpy as np, soundfile as sf, imageio_ffmpeg
     from huggingface_hub import snapshot_download
@@ -107,5 +118,5 @@ def main():
             os.replace(meta,a.output/(k+".json"))
         if store: store.save_clip(a.grade,k,a.output)
         print("Completed",k,flush=True)
-    print("Ready",sum(ready(k) for k in keys),"/",len(keys))
+    print("Ready",sum(ready(k) for k in keys),"/",len(keys),"new",len(pending),"conflicts",conflicts,flush=True)
 if __name__=="__main__": main()
