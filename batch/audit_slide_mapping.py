@@ -4,8 +4,6 @@ g=int(sys.argv[2])
 with zipfile.ZipFile(sys.argv[1]) as z:
     slides=json.loads(z.read(f"grade_{g}_lane.json"))
     catalog=json.loads(z.read("clip_catalog.json"))
-print("SOURCE_ID_SAMPLES",g, json.dumps([s.get("id") for s in slides[:3]]), "fields", sorted(slides[0]),flush=True)
-print("SOURCE_ID_BOUNDARIES",g,json.dumps([s.get("id") for s in slides[::40]]),flush=True)
 d=DriveStore()
 keys={s["clip"] for slide in slides for s in slide["segments"]}
 if keys:
@@ -17,7 +15,7 @@ counts=collections.Counter()
 lessons=collections.defaultdict(list)
 seen=set()
 for slide in slides:
-    m=re.fullmatch(r"g([1-5])-u(\d+|welcome)-l(\d+)-s(\d+)",slide.get("id",""))
+    m=re.fullmatch(r"g(0?[1-5])-u(\d+|welcome)-l(\d+)-s(\d+)",slide.get("id","").lower().replace("_","-"))
     if not m or int(m[1])!=g:
         counts["unrecognized_slide_id"]+=1
         continue
@@ -38,7 +36,8 @@ for slide in slides:
         elif any(a or b for a,b in pairs): counts["protected_conflict_refs"]+=1
         else: counts["missing_refs"]+=1
 for lesson,nums in sorted(lessons.items()):
-    ok=nums==list(range(1,len(nums)+1))
+    ok=nums==sorted(set(nums)) and min(nums)>0
+    counts["unlisted_positions"]+=max(nums)-len(nums)
     print("LESSON_ID_COUNT",lesson,len(nums),"sequence_ok",ok)
     if not ok: counts["sequence_errors"]+=1
 print("MATCH_SUMMARY",g,json.dumps(dict(counts)), "unique_clips",len(keys),"lessons",len(lessons),flush=True)
