@@ -1,0 +1,57 @@
+name: Private verified slide index
+on:
+  push:
+    branches: [safe-small-batches]
+    paths: ['.github/workflows/build-slide-index.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  id-token: write
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        grade: [1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: google-github-actions/auth@v3
+        id: auth
+        with:
+          workload_identity_provider: projects/827516769442/locations/global/workloadIdentityPools/github-tts/providers/github
+          service_account: ibrahim-drive-reader@ibrahim-english-platform.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/drive.readonly
+          create_credentials_file: false
+      - name: Retrieve private input using read-only identity
+        if: matrix.grade != 5
+        env:
+          DRIVE_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+        run: |
+          umask 077
+          curl --fail --silent --show-error -H "Authorization: Bearer $DRIVE_ACCESS_TOKEN" "https://www.googleapis.com/drive/v3/files/1JaztnivYgKz3ILVclttZ5QVjKwxM09v8?alt=media" -o "$RUNNER_TEMP/fasih-bundle.zip"
+          python -m zipfile -t "$RUNNER_TEMP/fasih-bundle.zip"
+      - name: Compile reviewed grade-five private input
+        if: matrix.grade == 5
+        env:
+          DRIVE_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+        run: |
+          umask 077
+          curl --fail --silent --show-error -H "Authorization: Bearer $DRIVE_ACCESS_TOKEN" "https://www.googleapis.com/drive/v3/files/12iIhSX6PaKVojwGFv7BJfxmAOaeHVz88?alt=media" -o "$RUNNER_TEMP/grade5.docx"
+          python batch/prepare_grade5.py "$RUNNER_TEMP/grade5.docx" "$RUNNER_TEMP/fasih-bundle.zip"
+
+      - name: Audit slide identities and existing audio pairs
+        env:
+          DRIVE_CLIENT_ID: ${{ secrets.DRIVE_CLIENT_ID }}
+          DRIVE_CLIENT_SECRET: ${{ secrets.DRIVE_CLIENT_SECRET }}
+          DRIVE_REFRESH_TOKEN: ${{ secrets.DRIVE_REFRESH_TOKEN }}
+        run: python batch/build_slide_index.py "$RUNNER_TEMP/fasih-bundle.zip" ${{ matrix.grade }}
+      - name: Cleanup
+        if: always()
+        run: rm -f "$RUNNER_TEMP/fasih-bundle.zip" "$RUNNER_TEMP/grade5.docx"
+
+# Inspect legacy slide identity formats before canonical mapping.
+
+# Verify normalized legacy IDs without renumbering sparse source slides.
