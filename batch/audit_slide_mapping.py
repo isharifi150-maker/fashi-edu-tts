@@ -4,6 +4,8 @@ g=int(sys.argv[2])
 with zipfile.ZipFile(sys.argv[1]) as z:
     slides=json.loads(z.read(f"grade_{g}_lane.json"))
     catalog=json.loads(z.read("clip_catalog.json"))
+print("SOURCE_ID_SAMPLES",g, json.dumps([s.get("id") for s in slides[:3]]), "fields", sorted(slides[0]),flush=True)
+print("SOURCE_ID_BOUNDARIES",g,json.dumps([s.get("id") for s in slides[::40]]),flush=True)
 d=DriveStore()
 keys={s["clip"] for slide in slides for s in slide["segments"]}
 if keys:
