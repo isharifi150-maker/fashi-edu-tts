@@ -14,13 +14,27 @@ class DriveStore:
             self.token=json.load(r)["access_token"]
     def call(self,url,data=None,method=None,ctype="application/json"):
         if not self.token: self.refresh()
-        for attempt in range(2):
+        import time
+        # Reads are safe to retry; writes are never blindly retried after an uncertain response.
+        safe_read=(method in (None,"GET") and data is None)
+        refreshed=False
+        for attempt in range(4 if safe_read else 2):
             try:
                 with u.urlopen(u.Request(url,data=data,method=method,headers={"Authorization":"Bearer "+self.token,"Content-Type":ctype}),timeout=90) as r:
                     return r.read()
             except u.HTTPError as e:
-                if e.code==401 and attempt==0: self.refresh(); continue
+                if e.code==401 and not refreshed:
+                    self.refresh(); refreshed=True; continue
+                if safe_read and e.code in (408,429,500,502,503,504) and attempt<3:
+                    print("DRIVE_READ_RETRY",attempt+1,flush=True)
+                    time.sleep(2**(attempt+1)); continue
                 raise RuntimeError(f"Drive HTTP {e.code}") from None
+            except (TimeoutError,ConnectionError,u.URLError):
+                if safe_read and attempt<3:
+                    print("DRIVE_READ_RETRY",attempt+1,flush=True)
+                    time.sleep(2**(attempt+1)); continue
+                raise
+        raise RuntimeError("Drive retry limit reached")
     def find(self,name,live=False):
         import re
         match=re.fullmatch(r"fasih-v1-g([1-5])-[0-9a-f]{64}(?:-split-ar-v2)?\.(mp3|json)",name)
@@ -68,7 +82,18 @@ class DriveStore:
             boundary="fasih_"+uuid.uuid4().hex
             sep=("--"+boundary+"\r\n").encode()
             multipart=(sep+b"Content-Type: application/json; charset=UTF-8\r\n\r\n"+json.dumps(body).encode()+b"\r\n"+sep+b"Content-Type: application/octet-stream\r\n\r\n"+payload+b"\r\n"+("--"+boundary+"--\r\n").encode())
-            fid=json.loads(self.call("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id",multipart,"POST","multipart/related; boundary="+boundary))["id"]
+            try:
+                fid=json.loads(self.call("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id",multipart,"POST","multipart/related; boundary="+boundary))["id"]
+            except (TimeoutError,ConnectionError,u.URLError):
+                # The upload may have succeeded before its response was lost.
+                # Recover only by finding and verifying identical bytes; never resend blindly.
+                import time
+                for delay in (2,4,8):
+                    time.sleep(delay)
+                    fid=self.find(name,live=True)
+                    if fid: break
+                if not fid: raise RuntimeError("Uncertain Drive upload; refusing blind retry") from None
+                print("DRIVE_UPLOAD_RECOVERED",flush=True)
         if self.call(self.base+"/"+fid+"?alt=media")!=payload: raise RuntimeError("Checkpoint verification failed")
         for grade,index in self._indexes.items():
             if name.startswith(f"fasih-v1-g{grade}-"):
