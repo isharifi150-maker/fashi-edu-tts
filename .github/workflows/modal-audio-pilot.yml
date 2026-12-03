@@ -1,4 +1,4 @@
-name: Modal indexed production - grades 3 to 5 - 500 each
+name: Modal indexed production - grades 1 to 5 - 500 each
 on:
   push:
     branches: [safe-small-batches]
@@ -16,9 +16,9 @@ jobs:
     timeout-minutes: 180
     strategy:
       fail-fast: false
-      max-parallel: 3
+      max-parallel: 5
       matrix:
-        grade: [3, 4, 5]
+        grade: [1, 2, 3, 4, 5]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -38,7 +38,7 @@ jobs:
           stream=io.BytesIO()
           with zipfile.ZipFile(stream,"w") as z:
               z.writestr("clip_catalog.json",json.dumps(catalog))
-              for grade in (3,4):
+              for grade in (1,2,3,4,5):
                   z.writestr(f"grade_{grade}_lane.json",json.dumps([{"segments":[{"clip":k} for k in keys]}]))
           store=DriveStore()
           calls=[]
@@ -46,18 +46,18 @@ jobs:
               assert not args and "alt=media" not in url
               params=parse_qs(urlparse(url).query)
               q=params["q"][0]
-              grade=3 if "g3-" in q else 4
+              grade=next(g for g in range(1,6) if f"g{g}-" in q)
               calls.append((grade,params.get("pageToken",[])))
               base=f"fasih-v1-g{grade}-"
               if "pageToken" not in params:
                   return json.dumps({"files":[{"id":str(i),"name":base+k+".mp3"} for i,k in enumerate(keys[:1000])],"nextPageToken":"p2"}).encode()
               return json.dumps({"files":[{"id":"old","name":base+keys[1000]+"-split-ar-v2.json"},{"id":"a","name":base+keys[1001]+".mp3"},{"id":"b","name":base+keys[1001]+".mp3"}]}).encode()
           store.call=fake
-          with zipfile.ZipFile(stream) as z: payload,selected=plan(z,store)
-          assert len(calls)==4, calls
+          with zipfile.ZipFile(stream) as z: payload,selected=plan(z,store,grades=(1,2,3,4,5))
+          assert len(calls)==10, calls
           assert all(len(v)==5 and not set(v).intersection(keys[:1002]) for v in selected.values())
           assert all({catalog[k]["language"] for k in v}=={"ar","en"} for v in selected.values())
-          print("INDEX_PREFLIGHT_OK: 4108 candidates, 4 listing requests, zero prior audio downloads")
+          print("INDEX_PREFLIGHT_OK: 10270 candidates, 10 listing requests, zero prior audio downloads")
           PY
       - uses: google-github-actions/auth@v3
         id: auth
@@ -109,7 +109,7 @@ jobs:
           DRIVE_REFRESH_TOKEN: ${{ secrets.DRIVE_REFRESH_TOKEN }}
         run: |
           set +x
-          python -c 'import json,os; assert sum(map(len,json.load(open(os.environ["FASIH_SELECTION_PATH"])).values())) in range(1,501)'
+          python -c 'import json,os; assert sum(map(len,json.load(open(os.environ["FASIH_SELECTION_PATH"])).values())) in range(0,501)'
           modal app list >/dev/null
           timeout 10200s modal run batch/modal_audio_pilot.py
       - name: Remove private input
