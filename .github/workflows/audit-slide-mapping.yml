@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        grade: [1, 2, 3, 4]
+        grade: [1, 2, 3, 4, 5]
     steps:
       - uses: actions/checkout@v4
       - uses: google-github-actions/auth@v3
@@ -53,3 +53,5 @@ jobs:
         run: rm -f "$RUNNER_TEMP/fasih-bundle.zip" "$RUNNER_TEMP/grade5.docx"
 
 # Inspect legacy slide identity formats before canonical mapping.
+
+# Verify normalized legacy IDs without renumbering sparse source slides.
