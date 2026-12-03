@@ -115,3 +115,5 @@ jobs:
       - name: Remove private input
         if: always()
         run: rm -f "$RUNNER_TEMP/grade5.docx" "$RUNNER_TEMP/fasih-bundle.zip" "$RUNNER_TEMP/fasih-plan.zip" "$RUNNER_TEMP/fasih-selection.json"
+
+# Continue next 500 missing clips per grade after verified prior batch, 2026-12-03.
