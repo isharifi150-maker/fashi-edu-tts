@@ -39,7 +39,7 @@ def render(payload: bytes, grades: list[int]):
     return result
 
 def plan(bundle, store, grades=(3,4), limit=5):
-    if not 2<=limit<=500 or any(g not in (3,4,5) for g in grades): raise ValueError("Invalid bounded plan")
+    if not 2<=limit<=500 or any(g not in (1,2,3,4,5) for g in grades): raise ValueError("Invalid bounded plan")
     catalog=json.loads(bundle.read("clip_catalog.json"))
     reduced={}
     selected={}
