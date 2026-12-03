@@ -1,5 +1,8 @@
 name: Generate missing Grade 5 Unit 4 lesson audio
 on:
+  push:
+    branches: [safe-small-batches]
+    paths: ['.github/workflows/modal-g5-u4-audio.yml']
   workflow_dispatch:
 permissions:
   contents: read
