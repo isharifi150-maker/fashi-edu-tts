@@ -18,7 +18,7 @@ jobs:
       fail-fast: false
       max-parallel: 3
       matrix:
-        grade: [3, 4, 5, 1, 2]
+        grade: [4, 5]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -117,3 +117,5 @@ jobs:
         run: rm -f "$RUNNER_TEMP/grade5.docx" "$RUNNER_TEMP/fasih-bundle.zip" "$RUNNER_TEMP/fasih-plan.zip" "$RUNNER_TEMP/fasih-selection.json"
 
 # Continue next 500 missing clips per grade after verified prior batch, 2026-12-03.
+
+# Final indexed batch: remaining grades four and five only.
