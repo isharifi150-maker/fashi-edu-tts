@@ -58,6 +58,23 @@ jobs:
           assert pending==keys[1002:1202]
           print("CPU_INDEX_PREFLIGHT_OK: 1500 candidates, 2 listing requests, 200 selected, zero old audio downloads")
           PY
+      - name: Verify bounded Drive retry safety
+        run: |
+          PYTHONPATH=batch python - <<'PY'
+          from drive_store import DriveStore
+          from unittest.mock import patch, MagicMock
+          d=DriveStore(); d.token="test"
+          response=MagicMock()
+          response.__enter__.return_value.read.return_value=b"ok"
+          with patch("drive_store.u.urlopen",side_effect=[TimeoutError(),response]) as req, patch("time.sleep"):
+              assert d.call(d.base)==b"ok" and req.call_count==2
+          with patch("drive_store.u.urlopen",side_effect=TimeoutError()) as req:
+              try: d.call(d.base,b"test","POST")
+              except TimeoutError: pass
+              else: raise AssertionError("uncertain write was not rejected")
+              assert req.call_count==1
+          print("DRIVE_RETRY_SAFETY_OK")
+          PY
       - name: Verify indexed immutable checkpoint behavior
         run: |
           PYTHONPATH=batch python - <<'PY'
@@ -143,3 +160,5 @@ jobs:
         run: rm -rf bundle.zip results before.txt
 
 # Queue next 80 unique clips per grade after current production completes (2026-12-02).
+
+# Resume next indexed 100 clips after successful partial checkpointing, 2026-12-03.
