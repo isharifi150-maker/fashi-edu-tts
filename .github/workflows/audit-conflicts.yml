@@ -31,6 +31,8 @@ jobs:
         run: |
           umask 077
           curl --fail --silent --show-error -H "Authorization: Bearer $DRIVE_ACCESS_TOKEN" "https://www.googleapis.com/drive/v3/files/1JaztnivYgKz3ILVclttZ5QVjKwxM09v8?alt=media" -o "$RUNNER_TEMP/bundle.zip"
+      - name: Install audio decoder
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - name: Audit without Drive writes
         env:
           DRIVE_CLIENT_ID: ${{ secrets.DRIVE_CLIENT_ID }}
